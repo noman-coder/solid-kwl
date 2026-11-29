@@ -32,7 +32,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 from django.utils.timezone import now
 from django.db import transaction
-from django.db.models import Sum, Q, Min, Value, DecimalField, Count
+from django.db.models import Sum, Q, Min, Value, DecimalField, Count, F
 from django.db.models.functions import Coalesce
 from django.core.cache import cache
 from django.urls import reverse
@@ -723,13 +723,16 @@ def _category_emoji(name):
 
 
 def _home_categories():
-    """Shop home grid: sirf wo categories jin mein kam az kam 1 active product ho (DB change nahi)."""
+    """Shop home grid: sirf wo categories jin mein kam az kam 1 active product ho (DB change nahi).
+    Tarteeb: admin ne jin ko 'Shop order' diya wo pehle (1,2,3...), phir baqi ziyada products wali pehle."""
     cached = cache.get('shop_home_categories')
     if cached is not None:
         return cached
     rows = (Category.objects.filter(products__is_active=True)
             .annotate(n=Count('products', filter=Q(products__is_active=True)))
-            .filter(n__gt=0).order_by('-n', 'name').only('id', 'name'))
+            .filter(n__gt=0)
+            .order_by(F('shop_sort').asc(nulls_last=True), '-n', 'name')
+            .only('id', 'name', 'shop_sort'))
     out = [{'id': c.id, 'name': c.name, 'icon': _category_emoji(c.name), 'tone': (c.id % 8) + 1} for c in rows]
     cache.set('shop_home_categories', out, 120)
     return out
@@ -749,23 +752,10 @@ def _home_masters():
     return out
 
 
-def _home_tiles(master_id):
+def _home_tiles(master_id=None):
     """Shop home ke tiles: (tiles, selected_master_name).
-    Default: master categories. ?master=<id> par: us ki sub-categories (har tile ?category= par jata hai).
-    Agar master abhi bane hi nahi (migrate/classify baaqi) to purani flat categories - page kabhi khali nahi."""
-    from ..models import MasterCategory
-    if master_id:
-        m = MasterCategory.objects.filter(pk=master_id, is_active=True).first()
-        if m:
-            subs = (Category.objects.filter(master=m, products__is_active=True)
-                    .annotate(n=Count('products', filter=Q(products__is_active=True)))
-                    .order_by('-n', 'name').only('id', 'name'))
-            tiles = [{'id': c.id, 'name': c.name, 'icon': _category_emoji(c.name), 'tone': (c.id % 8) + 1,
-                      'href': f'?category={c.id}#products-section'} for c in subs]
-            return tiles, m.name
-    masters = _home_masters()
-    if masters:
-        return [dict(m, href=f"?master={m['id']}#products-section") for m in masters], ''
+    Ab sab categories alag-alag aur flat hain (Food & Drinks ke andar sub-categories wali nesting nahi).
+    master_id sirf purane links/app ke liye accept hota hai, ignore hota hai. Page kabhi khali nahi (flat list)."""
     return [dict(c, href=f"?category={c['id']}#products-section") for c in _home_categories()], ''
 
 

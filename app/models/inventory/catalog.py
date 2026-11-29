@@ -63,6 +63,10 @@ class Category(models.Model):
     master_source = models.CharField(
         max_length=10, blank=True, default='',
         help_text="Master kis ne chuna: keyword / ai / fallback (check karein) / manual (admin ne)")
+    shop_sort = models.PositiveIntegerField(
+        null=True, blank=True, db_index=True, verbose_name='Shop order',
+        help_text="Shop home par ye category kis number par dikhe (1 = sab se oper). "
+                  "Pehli 8 shop ke 3x3 grid mein aati hain, baqi 'See all' mein. Khali = khud-ba-khud (ziyada products wali pehle).")
     min_margin_percent = models.DecimalField(
         max_digits=6, decimal_places=2, null=True, blank=True,
         validators=[MinValueValidator(0)],
