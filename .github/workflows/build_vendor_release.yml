@@ -16,7 +16,7 @@ on:
 
 env:
   # App ka naam / package / server - sirf yahin se badlein (build_vendor_apk.yml ke sath ek jaisa rakhein).
-  APP_NAME: 'Vendor App'
+  APP_NAME: 'Connect Vendors'
   APP_ID: 'com.khanewal.vendor.app'
   API_BASE: 'https://khanewalconnect.store'
 
