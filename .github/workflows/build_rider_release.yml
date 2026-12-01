@@ -1,0 +1,131 @@
+name: Build Rider Release (Play Store AAB)
+
+# Manual chalayein: GitHub > Actions > "Build Rider Release (Play Store AAB)" > Run workflow
+# Signed AAB (Play Store par upload ke liye) + signed APK (seedha install / test ke liye) banata hai.
+#
+# GitHub Secrets (Settings > Secrets and variables > Actions) - YEH ZARURI HAIN, repo / zip mein kabhi nahi:
+#   RIDER_KEYSTORE_BASE64    rider ki upload keystore (.jks) ka base64 text   (base64 -w0 rider-upload.jks)
+#   RIDER_KEYSTORE_PASSWORD  keystore ka password
+#   RIDER_KEY_ALIAS          key ka alias (keytool mein jo diya)
+#   RIDER_KEY_PASSWORD       key ka password
+#   GOOGLE_SERVICES_JSON     push ke liye (build_rider_apk.yml wala wohi secret; package com.khanewal.riders88.app)
+# Vendor ki keystore yahan istemal NA karein - har app ki apni upload keystore rakhein.
+# Version badalna ho to rider_app/pubspec.yaml ki `version:` aur lib/utils.dart ka `kAppVersion` ek saath badlein
+# (har Play Store upload par build number badhana zaroori hai).
+on:
+  workflow_dispatch:
+
+env:
+  # App ka naam / package / server - build_rider_apk.yml ke sath ek jaisa rakhein.
+  # (App ka naam phone par tool/patch_manifest.py se aata hai: "88 Riders".)
+  APP_NAME: '88 Riders'
+  APP_ID: 'com.khanewal.riders88.app'
+  API_BASE: 'https://khanewalconnect.store'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rider_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Signing secrets maujood hain?
+        env:
+          KS: ${{ secrets.RIDER_KEYSTORE_BASE64 }}
+          KSP: ${{ secrets.RIDER_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.RIDER_KEY_ALIAS }}
+          KP: ${{ secrets.RIDER_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$KS" ]  && missing="$missing RIDER_KEYSTORE_BASE64"
+          [ -z "$KSP" ] && missing="$missing RIDER_KEYSTORE_PASSWORD"
+          [ -z "$KA" ]  && missing="$missing RIDER_KEY_ALIAS"
+          [ -z "$KP" ]  && missing="$missing RIDER_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Yeh GitHub Secrets nahi mile:$missing  (rider_app/RELEASE.md dekhein). Debug key se release nahi banti."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Android project banao (sirf android folder)
+        run: flutter create --platforms=android --org com.khanewal --project-name kconn_rider .
+
+      - name: Package name (applicationId) lagao
+        run: python3 tool/patch_gradle.py android/app "$APP_ID"
+
+      - name: Permissions + app naam lagao
+        run: python3 tool/patch_manifest.py android/app/src/main/AndroidManifest.xml
+
+      - name: Push notification setup (Firebase)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "google-services.json likh di."
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON secret nahi mila - release mein push notification band rahegi."
+          fi
+          python3 tool/patch_push.py android "$APP_ID"
+
+      # Release signing: keystore secret se (runner par, build ke baad khatam). Repo mein kuch nahi jata.
+      - name: Release signing lagao
+        env:
+          KS: ${{ secrets.RIDER_KEYSTORE_BASE64 }}
+          KSP: ${{ secrets.RIDER_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.RIDER_KEY_ALIAS }}
+          KP: ${{ secrets.RIDER_KEY_PASSWORD }}
+        run: |
+          python3 tool/patch_signing.py android/app
+          printf '%s' "$KS" | base64 -d > android/app/release.jks
+          {
+            echo "storePassword=$KSP"
+            echo "keyPassword=$KP"
+            echo "keyAlias=$KA"
+            echo "storeFile=release.jks"
+          } > android/key.properties
+
+      - name: Purana auto-generated test hatao
+        run: rm -rf test
+
+      - run: flutter pub get
+
+      - name: App icon banao
+        run: dart run flutter_launcher_icons
+
+      - name: Version dikhao
+        run: grep '^version:' pubspec.yaml
+
+      - name: Build signed AAB (Play Store)
+        run: flutter build appbundle --release --dart-define=API_BASE=${{ env.API_BASE }}
+
+      - name: Build signed APK (seedha install)
+        run: flutter build apk --release --dart-define=API_BASE=${{ env.API_BASE }}
+
+      - name: Files ke naam
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/bundle/release/app-release.aab dist/88-Riders-release.aab
+          cp build/app/outputs/flutter-apk/app-release.apk dist/88-Riders-release.apk
+
+      - name: Keystore runner se mita do
+        if: always()
+        run: rm -f android/app/release.jks android/key.properties
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rider-release
+          path: |
+            rider_app/dist/88-Riders-release.aab
+            rider_app/dist/88-Riders-release.apk

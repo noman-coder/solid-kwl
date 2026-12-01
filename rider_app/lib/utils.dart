@@ -1,7 +1,7 @@
 import 'package:url_launcher/url_launcher.dart';
 
 /// App ka version (pubspec.yaml ke version se milana).
-const String kAppVersion = '1.6.0 (7)';
+const String kAppVersion = '1.7.0 (8)';
 
 /// Kisi bhi value ko safe text banao (null -> '').
 String s(dynamic v) => v == null ? '' : v.toString();
