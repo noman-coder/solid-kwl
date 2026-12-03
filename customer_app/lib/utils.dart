@@ -5,7 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 const String kAppName = String.fromEnvironment('APP_NAME', defaultValue: 'Customer App');
 
 /// App ka version (pubspec.yaml ke version se milana).
-const String kAppVersion = '1.0.0 (1)';
+const String kAppVersion = '1.0.0 (17)';
 
 /// Kisi bhi value ko safe text banao (null -> '').
 String s(dynamic v) => v == null ? '' : v.toString();
@@ -60,6 +60,27 @@ String dateText(String ymd) {
   final d = DateTime.tryParse(ymd);
   if (d == null) return '';
   return '${d.day} ${_months[d.month - 1]} ${d.year}';
+}
+
+/// "5 Nov, 3:45 PM" (aaj ki tareekh ho to "Aaj, 3:45 PM"). Null ho to khali.
+String dateTimeText(DateTime? t) {
+  if (t == null) return '';
+  final n = DateTime.now();
+  final h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  final mm = t.minute.toString().padLeft(2, '0');
+  final clock = '$h12:$mm ${t.hour >= 12 ? 'PM' : 'AM'}';
+  if (t.year == n.year && t.month == n.month && t.day == n.day) return 'Aaj, $clock';
+  final y = t.year == n.year ? '' : ' ${t.year}';
+  return '${t.day} ${_months[t.month - 1]}$y, $clock';
+}
+
+/// Baqi waqt: "3 din baqi" / "5 ghante baqi" / "20 minute baqi". Khatam ho chuka ho to "Khatam".
+String timeLeftText(Duration d) {
+  if (d.inSeconds <= 0) return 'Khatam';
+  if (d.inDays >= 1) return '${d.inDays} din baqi';
+  if (d.inHours >= 1) return '${d.inHours} ghante baqi';
+  if (d.inMinutes >= 1) return '${d.inMinutes} minute baqi';
+  return '1 minute se kam baqi';
 }
 
 // ------------------------------------------------------------------ form check (server jaisa hi rule)

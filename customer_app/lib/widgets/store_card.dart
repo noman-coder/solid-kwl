@@ -3,13 +3,17 @@ import 'package:flutter/material.dart';
 import '../models/home.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'fav_heart.dart';
 import 'net_image.dart';
 
 /// Store ka card (logo, naam, rating, time, fee, faasla). Band store dhundla + 'abhi band hai' paigham.
 class StoreCardTile extends StatelessWidget {
   final StoreCard store;
   final VoidCallback? onTap;
-  const StoreCardTile({super.key, required this.store, this.onTap});
+
+  /// Dil se pasandida mein daalne / nikalne par (Pasandida screen list se hatane ke liye).
+  final ValueChanged<bool>? onFavoriteChanged;
+  const StoreCardTile({super.key, required this.store, this.onTap, this.onFavoriteChanged});
 
   @override
   Widget build(BuildContext context) {
@@ -20,7 +24,9 @@ class StoreCardTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
+        child: Stack(
+          children: [
+            Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -35,7 +41,9 @@ class StoreCardTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Padding(
+                      padding: const EdgeInsets.only(right: 30),
+                      child: Row(
                       children: [
                         Flexible(
                           child: Text(st.name,
@@ -58,6 +66,7 @@ class StoreCardTile extends StatelessWidget {
                           ),
                         ],
                       ],
+                    ),
                     ),
                     if (sub.isNotEmpty)
                       Padding(
@@ -102,6 +111,13 @@ class StoreCardTile extends StatelessWidget {
               ),
             ],
           ),
+            ),
+            Positioned(
+              top: 0,
+              right: 0,
+              child: FavHeart(kind: FavKind.store, id: st.id, name: st.name, onChanged: onFavoriteChanged),
+            ),
+          ],
         ),
       ),
     );

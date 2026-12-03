@@ -13,11 +13,13 @@ import '../utils.dart';
 import '../widgets/cart_actions.dart';
 import '../widgets/content_width.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/fav_heart.dart';
 import '../widgets/net_image.dart';
 import '../widgets/notice_card.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/store_product_tile.dart';
 import 'product_detail.dart';
+import 'store_reviews_screen.dart';
 
 /// Kisi bhi jagah se store ka page kholo (Home, Stores tab, banner...). `preview` ho to load hote waqt naam dikhta hai.
 Future<void> openStore(BuildContext context, int storeId, {StoreCard? preview}) {
@@ -126,6 +128,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
       // pull-to-refresh fail: purane products dikhte rahen
     });
     if (fresh == null && _data != null && full && err != null) AppScope.read(context).say(err.message);
+    if (fresh != null) {
+      final st = AppScope.read(context);
+      if (st.loggedIn) st.favorites.seedStore(fresh.store.card.id, fresh.store.isFavorite); // server ki halat se dil milao
+    }
   }
 
   Future<void> _loadMore() async {
@@ -354,6 +360,8 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
             icon: _searching ? Icons.search_off_rounded : Icons.search_rounded,
             tooltip: 'Store mein dhoondhein',
             onTap: _toggleSearch),
+        const SizedBox(width: 6),
+        FavHeart(kind: FavKind.store, id: card.id, name: card.name, style: FavStyle.round),
         const SizedBox(width: 6),
         _RoundButton(icon: Icons.share_rounded, tooltip: 'Share karein', onTap: _share),
         const SizedBox(width: 10),
@@ -788,6 +796,13 @@ class _RatingSheet extends StatelessWidget {
   final StoreInfo info;
   const _RatingSheet({required this.info});
 
+  void _openReviews(BuildContext context) {
+    final nav = Navigator.of(context);
+    nav.pop(); // sheet band
+    nav.push<void>(MaterialPageRoute<void>(
+        builder: (_) => StoreReviewsScreen(storeId: info.card.id, storeName: info.card.name)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = info.card;
@@ -827,6 +842,18 @@ class _RatingSheet extends StatelessWidget {
                     ),
                     SizedBox(width: 38, child: Text('${b.count}', textAlign: TextAlign.end, style: const TextStyle(color: kMuted))),
                   ],
+                ),
+              ),
+            if (info.card.ratingCount > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _openReviews(context),
+                    icon: const Icon(Icons.rate_review_outlined, size: 18),
+                    label: const Text('Sab reviews dekhein'),
+                  ),
                 ),
               ),
           ],

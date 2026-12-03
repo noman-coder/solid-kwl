@@ -33,6 +33,14 @@ from .customer import views_customer_home      # C4
 from .customer import views_customer_stores    # C5
 from .customer import views_customer_products  # C6
 from .customer import views_customer_cart      # C7
+from .customer import views_customer_checkout  # C8-A
+from .customer import views_customer_orders    # C9
+from .customer import views_customer_track     # C10
+from .customer import views_customer_favorites  # C12
+from .customer import views_customer_coupons    # C13
+from .customer import views_customer_reviews    # C14
+from .customer import views_customer_account    # C15
+from .customer import views_customer_notifications  # C16
 from app.views_frontend.system.settings_center import settings_center
 from app.views_frontend.pos_sales import pos as pos_views
 from app.views_frontend.pos_sales import shift as shift_views
@@ -1213,6 +1221,37 @@ urlpatterns = [
     path('api/customer/cart/ack/', views_customer_cart.api_cart_ack, name='customer_api_cart_ack'),                # C7
     path('api/customer/cart/merge/', views_customer_cart.api_cart_merge, name='customer_api_cart_merge'),          # C7
     path('api/customer/cart/preview/', views_customer_cart.api_cart_preview, name='customer_api_cart_preview'),    # C7
+    path('api/customer/checkout/', views_customer_checkout.api_checkout, name='customer_api_checkout'),                # C8-A
+    path('api/customer/coupon/apply/', views_customer_checkout.api_coupon_apply, name='customer_api_coupon_apply'),   # C8-A
+    path('api/customer/coupon/remove/', views_customer_checkout.api_coupon_remove, name='customer_api_coupon_remove'),  # C8-A
+    path('api/customer/orders/place/', views_customer_checkout.api_place_order, name='customer_api_order_place'),      # C8-A
+    path('api/customer/orders/', views_customer_orders.api_orders, name='customer_api_orders'),                      # C9
+    path('api/customer/orders/<int:pk>/', views_customer_orders.api_order_detail, name='customer_api_order_detail'),   # C9
+    path('api/customer/orders/<int:pk>/cancel/', views_customer_orders.api_order_cancel, name='customer_api_order_cancel'),     # C9
+    path('api/customer/orders/<int:pk>/reorder/', views_customer_orders.api_order_reorder, name='customer_api_order_reorder'),  # C9
+    path('api/customer/orders/<int:pk>/address/', views_customer_orders.api_order_address, name='customer_api_order_address'),  # C9
+    path('api/customer/orders/<int:pk>/track/', views_customer_track.api_order_track, name='customer_api_order_track'),            # C10
+    path('api/customer/orders/<int:pk>/chat/', views_customer_track.api_order_chat, name='customer_api_order_chat'),             # C10
+    path('api/customer/orders/<int:pk>/chat/send/', views_customer_track.api_order_chat_send, name='customer_api_order_chat_send'),  # C10
+    path('api/customer/chat/unread/', views_customer_track.api_chat_unread, name='customer_api_chat_unread'),                      # C10
+    path('api/customer/wishlist/', views_customer_favorites.api_wishlist, name='customer_api_wishlist'),                         # C12
+    path('api/customer/favorites/stores/', views_customer_favorites.api_favorite_stores, name='customer_api_favorite_stores'),   # C12
+    path('api/customer/coupons/', views_customer_coupons.api_coupons, name='customer_api_coupons'),                              # C13
+    path('api/customer/offers/', views_customer_coupons.api_offers, name='customer_api_offers'),                                # C13
+    path('api/customer/orders/<int:pk>/rate/', views_customer_reviews.api_order_rate, name='customer_api_order_rate'),           # C14
+    path('api/customer/stores/<int:pk>/reviews/', views_customer_reviews.api_store_reviews, name='customer_api_store_reviews'),  # C14
+    path('api/customer/profile/', views_customer_account.api_profile, name='customer_api_profile'),                              # C15
+    path('api/customer/addresses/', views_customer_account.api_addresses, name='customer_api_addresses'),                        # C15
+    path('api/customer/addresses/<int:pk>/', views_customer_account.api_address_detail, name='customer_api_address_detail'),     # C15
+    path('api/customer/addresses/<int:pk>/default/', views_customer_account.api_address_default, name='customer_api_address_default'),  # C15
+    path('api/customer/password/', views_customer_account.api_password, name='customer_api_password'),                           # C15
+    path('api/customer/delete-account/', views_customer_account.api_delete_account, name='customer_api_delete_account'),         # C15
+    path('api/customer/notifications/', views_customer_notifications.api_notifications, name='customer_api_notifications'),                         # C16
+    path('api/customer/notifications/unread/', views_customer_notifications.api_notifications_unread, name='customer_api_notifications_unread'),   # C16
+    path('api/customer/notifications/read/', views_customer_notifications.api_notifications_read, name='customer_api_notifications_read'),         # C16
+    path('api/customer/notifications/read-all/', views_customer_notifications.api_notifications_read_all, name='customer_api_notifications_read_all'),  # C16
+    path('api/customer/notifications/prefs/', views_customer_notifications.api_notification_prefs, name='customer_api_notification_prefs'),         # C16
+    path('api/customer/support/', views_customer_notifications.api_support, name='customer_api_support'),                                          # C16
      path('api/customer/otp/send/', views_customer_api.api_otp_send, name='customer_api_otp_send'),
      path('api/customer/otp/verify/', views_customer_api.api_otp_verify, name='customer_api_otp_verify'),
      path('api/customer/forgot-password/', views_customer_api.api_forgot_password, name='customer_api_forgot_password'),

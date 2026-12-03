@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/home.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'fav_heart.dart';
 import 'net_image.dart';
 
 /// Home ke horizontal list ka chhota product card (offer badge, band store / khatam stock ka nishan).
@@ -47,6 +48,11 @@ class ProductMiniCard extends StatelessWidget {
                             style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800)),
                       ),
                     ),
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: FavHeart(kind: FavKind.product, id: p.id, name: p.name),
+                  ),
                   if (unavailable)
                     Positioned(
                       bottom: 6,

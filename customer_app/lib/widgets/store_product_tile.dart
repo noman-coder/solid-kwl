@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/stores.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'fav_heart.dart';
 import 'net_image.dart';
 
 /// Store detail ki list ka product (tasveer, naam, unit, qeemat, offer badge, "Add" button).
@@ -46,6 +47,11 @@ class StoreProductTile extends StatelessWidget {
                             style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
                       ),
                     ),
+                  Positioned(
+                    top: -4,
+                    right: -4,
+                    child: FavHeart(kind: FavKind.product, id: p.id, name: p.name),
+                  ),
                 ],
               ),
               const SizedBox(width: 12),

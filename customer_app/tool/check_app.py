@@ -165,6 +165,9 @@ for path in dart_files:
         err(f'{rel(path)}: print( mat likhein, debugPrint use karein')
     if rel(path) != 'lib/services/api.dart' and re.search(r'khanewal|https?://', src, re.I):
         for ln_no, ln in enumerate(src.splitlines(), 1):
+            # Map ka OpenStreetMap tile URL aur flutter_map ka userAgentPackageName (app id) server ka pata nahi - jaiz
+            if 'tile.openstreetmap.org' in ln or 'userAgentPackageName' in ln:
+                continue
             if re.search(r'khanewal|https?://', ln, re.I) and not ln.lstrip().startswith('//') \
                     and not ln.lstrip().startswith('///'):
                 err(f'{rel(path)}:{ln_no}: server URL / naam sirf services/api.dart mein ho (customer ko nahi dikhna chahiye)')
@@ -180,8 +183,10 @@ for need in ('pubspec.yaml', 'assets/icon/app_icon.png', 'assets/icon/app_icon_f
              'lib/screens/area_picker.dart', 'lib/models/home.dart',
              'lib/screens/stores_tab.dart', 'lib/screens/store_detail.dart', 'lib/models/stores.dart',
              'lib/widgets/store_card.dart', 'lib/widgets/store_product_tile.dart',
+             'lib/services/push.dart', 'lib/widgets/in_app_banner.dart',
+             'lib/screens/notification_permission.dart', 'lib/screens/permissions_help.dart',
              'tool/patch_gradle.py', 'tool/patch_manifest.py', 'tool/patch_push.py',
-             'tool/patch_notification.py'):
+             'tool/patch_notification.py', 'tool/patch_signing.py'):
     if not os.path.exists(os.path.join(ROOT, need)):
         err(f'zaroori file nahi mili: {need}')
 
@@ -201,6 +206,31 @@ if os.path.exists(wf):
     if 'name: customer-apk' not in w:
         err('build_customer_apk.yml: artifact customer-apk nahi')
 # (CI mein repo checkout hota hai, is liye workflow hamesha milti hai; sirf customer_app akeli copy ho to chhor do)
+
+# Phase C17: pubspec version aur utils.dart ka kAppVersion ek jaisa hon (Settings mein wahi dikhta hai)
+mv = re.search(r'^version:\s*([0-9.]+)\+(\d+)\s*$', pub, re.M)
+ut_path = os.path.join(ROOT, 'lib', 'utils.dart')
+ut = open(ut_path, encoding='utf-8').read() if os.path.exists(ut_path) else ''
+mk = re.search(r"kAppVersion\s*=\s*'([0-9.]+) \((\d+)\)'", ut)
+if not mv:
+    err('pubspec.yaml: version: X.Y.Z+N likha hona chahiye')
+elif not mk:
+    err("lib/utils.dart: kAppVersion = 'X.Y.Z (N)' nahi mila")
+elif (mv.group(1), mv.group(2)) != (mk.group(1), mk.group(2)):
+    err(f'version mel nahi khata: pubspec {mv.group(1)}+{mv.group(2)} aur kAppVersion {mk.group(1)} ({mk.group(2)})')
+
+# release workflow: APK workflow se ek jaisa APP_ID / APP_NAME / API_BASE, aur secrets sirf secrets se
+wf_dir = os.path.join(os.path.dirname(ROOT), '.github', 'workflows')
+apk_p, rel_p = os.path.join(wf_dir, 'build_customer_apk.yml'), os.path.join(wf_dir, 'build_customer_release.yml')
+if os.path.exists(apk_p) and os.path.exists(rel_p):
+    a_txt, r_txt = open(apk_p, encoding='utf-8').read(), open(rel_p, encoding='utf-8').read()
+    for key in ('APP_NAME', 'APP_ID', 'API_BASE'):
+        ma, mr = re.search(rf'^\s*{key}:\s*(.+)$', a_txt, re.M), re.search(rf'^\s*{key}:\s*(.+)$', r_txt, re.M)
+        if not ma or not mr or ma.group(1).strip() != mr.group(1).strip():
+            err(f'{key} dono workflows (apk / release) mein ek jaisa nahi')
+    for sec in ('CUSTOMER_KEYSTORE_BASE64', 'CUSTOMER_KEYSTORE_PASSWORD', 'CUSTOMER_KEY_ALIAS', 'CUSTOMER_KEY_PASSWORD'):
+        if f'secrets.{sec}' not in r_txt:
+            err(f'build_customer_release.yml: secret {sec} nahi')
 
 # repo mein secret file na ho
 for base, _d, files in os.walk(ROOT):

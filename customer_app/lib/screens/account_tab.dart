@@ -7,12 +7,23 @@ import '../theme.dart';
 import '../utils.dart';
 import '../widgets/content_width.dart';
 import '../widgets/skeleton.dart';
+import 'addresses_screen.dart';
+import 'change_password_screen.dart';
+import 'coupons_screen.dart';
+import 'delete_account_screen.dart';
+import 'favorites_screen.dart';
+import 'help_screen.dart';
 import 'login.dart';
+import 'notifications_screen.dart';
+import 'offers_screen.dart';
 import 'otp.dart';
+import 'profile_screen.dart';
 import 'register.dart';
+import 'settings_screen.dart';
 
 /// Account tab: guest ko Login / Register, login ho to profile card + menu + logout.
-/// (Profile edit, addresses, wishlist, coupons, settings aglay phases mein: abhi "jald" likha aata hai.)
+/// Pasandida (C12), coupons / offers (C13), profile / pate / password / account hatana (C15),
+/// notifications inbox / settings / madad (C16).
 class AccountTab extends StatelessWidget {
   const AccountTab({super.key});
 
@@ -37,12 +48,6 @@ class AccountTab extends StatelessWidget {
       ),
     );
   }
-}
-
-void _soon(BuildContext context) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(const SnackBar(content: Text('Yeh hissa jald aa raha hai.')));
 }
 
 // ---------------------------------------------------------------- guest
@@ -105,7 +110,7 @@ class _Guest extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        const _Menu(children: [_PolicyTile()]),
+        const _Menu(children: [_HelpTile(), _PolicyTile()]),
         const SizedBox(height: 16),
         const _VersionText(),
       ],
@@ -209,6 +214,21 @@ class _LoggedIn extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         _Menu(children: [
+          ListTile(
+            leading: const Icon(Icons.person_outline, color: kOrange),
+            title: const Text('Profile badlein'),
+            subtitle: const Text('Naam, email, gender'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context)
+                .push<bool>(MaterialPageRoute<bool>(builder: (_) => const ProfileScreen())),
+          ),
+          ListTile(
+            leading: const Icon(Icons.lock_outline, color: kOrange),
+            title: const Text('Password badlein'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context)
+                .push<bool>(MaterialPageRoute<bool>(builder: (_) => const ChangePasswordScreen())),
+          ),
           if (!customer.phoneVerified)
             ListTile(
               leading: const Icon(Icons.verified_user_outlined, color: kOrange),
@@ -220,27 +240,45 @@ class _LoggedIn extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.location_on_outlined, color: kOrange),
             title: const Text('Mere pate'),
+            subtitle: const Text('Delivery addresses'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _soon(context),
+            onTap: () => Navigator.of(context)
+                .push<bool>(MaterialPageRoute<bool>(builder: (_) => const AddressesScreen())),
           ),
           ListTile(
             leading: const Icon(Icons.favorite_border, color: kOrange),
             title: const Text('Pasandida'),
+            subtitle: const Text('Products aur stores'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _soon(context),
+            onTap: () => Navigator.of(context)
+                .push<void>(MaterialPageRoute<void>(builder: (_) => const FavoritesScreen())),
           ),
           ListTile(
             leading: const Icon(Icons.local_offer_outlined, color: kOrange),
             title: const Text('Mere coupons'),
+            subtitle: const Text('Available, used aur expired'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _soon(context),
+            onTap: () => Navigator.of(context)
+                .push<void>(MaterialPageRoute<void>(builder: (_) => const CouponsScreen())),
           ),
+          ListTile(
+            leading: const Icon(Icons.percent_rounded, color: kOrange),
+            title: const Text('Offers'),
+            subtitle: const Text('Chal rahe offers aur discount'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context)
+                .push<void>(MaterialPageRoute<void>(builder: (_) => const OffersScreen())),
+          ),
+          const _InboxTile(),
           ListTile(
             leading: const Icon(Icons.settings_outlined, color: kOrange),
             title: const Text('Settings'),
+            subtitle: const Text('Alert ki pasand, zaban, version'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _soon(context),
+            onTap: () => Navigator.of(context)
+                .push<void>(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
           ),
+          const _HelpTile(),
           const _PolicyTile(),
         ]),
         const SizedBox(height: 12),
@@ -249,6 +287,12 @@ class _LoggedIn extends StatelessWidget {
             leading: Icon(Icons.logout_rounded, color: Colors.red.shade700),
             title: Text('Logout', style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.w700)),
             onTap: () => _logout(context),
+          ),
+          ListTile(
+            leading: Icon(Icons.delete_forever_outlined, color: Colors.red.shade700),
+            title: Text('Account hatayein', style: TextStyle(color: Colors.red.shade700)),
+            onTap: () => Navigator.of(context)
+                .push<void>(MaterialPageRoute<void>(builder: (_) => const DeleteAccountScreen())),
           ),
         ]),
         const SizedBox(height: 16),
@@ -287,6 +331,41 @@ class _Menu extends StatelessWidget {
       rows.add(children[i]);
     }
     return Card(clipBehavior: Clip.antiAlias, child: Column(children: rows));
+  }
+}
+
+class _HelpTile extends StatelessWidget {
+  const _HelpTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(Icons.support_agent_rounded, color: kOrange),
+      title: const Text('Madad aur support'),
+      subtitle: const Text('WhatsApp, FAQ, alert ki madad'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context)
+          .push<void>(MaterialPageRoute<void>(builder: (_) => const HelpScreen())),
+    );
+  }
+}
+
+class _InboxTile extends StatelessWidget {
+  const _InboxTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = AppScope.of(context).unreadNotifications;
+    return ListTile(
+      leading: const Icon(Icons.notifications_none_rounded, color: kOrange),
+      title: const Text('Notifications'),
+      subtitle: Text(unread > 0 ? '$unread nayi' : 'Order aur offers ki khabrein'),
+      trailing: unread > 0
+          ? Badge(label: Text(unread > 99 ? '99+' : '$unread'), child: const Icon(Icons.chevron_right))
+          : const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context)
+          .push<void>(MaterialPageRoute<void>(builder: (_) => const NotificationsScreen())),
+    );
   }
 }
 

@@ -15,6 +15,7 @@ PERMS = [
     'android.permission.INTERNET',
     'android.permission.POST_NOTIFICATIONS',     # order status alert (Android 13+), Phase C11
     'android.permission.VIBRATE',
+    'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',   # "Battery: Unrestricted" ki madad (Phase C11)
     'android.permission.ACCESS_COARSE_LOCATION',
     'android.permission.ACCESS_FINE_LOCATION',
 ]

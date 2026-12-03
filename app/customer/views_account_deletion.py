@@ -114,6 +114,70 @@ def _close_login(user, tag):
 # CUSTOMER
 # ============================================
 
+def wipe_customer_account(user):
+    """Customer ka personal data saaf karo aur login (User + CustomerProfile) hata do (web aur customer app dono yahi use karte hain).
+
+    Customer row anonymized rehti hai (orders / ledger uspar khade hain). Raise karta hai agar kuch bigre -
+    caller transaction / message sambhalta hai. Active order ki rok caller ka kaam hai (`customer_has_active_orders`).
+    """
+    profile = user.customer_profile
+    customer = profile.customer
+    with transaction.atomic():
+        phone = customer.contact_number
+
+        _drop_file(profile.profile_pic)
+        CustomerAddress.objects.filter(customer=customer).delete()
+
+        # Best-effort cleanup of other personal data (each step is optional).
+        def _otps():
+            if phone:
+                CustomerOTP.objects.filter(phone=phone).delete()
+
+        def _otp_audit():
+            if phone:
+                from ..models import OTPAuditLog
+                OTPAuditLog.objects.filter(phone=phone).update(phone='deleted')
+
+        def _recent():
+            from ..models import RecentlyViewed
+            RecentlyViewed.objects.filter(customer=customer).delete()
+
+        def _chat():
+            from ..models import ChatConversation
+            ChatConversation.objects.filter(customer=customer).delete()
+
+        def _portal_orders():
+            from ..models import CustomerOrder
+            CustomerOrder.objects.filter(customer=customer).update(
+                shipping_phone='', shipping_address='', billing_address=None)
+
+        def _push_tokens():
+            from ..models import CustomerPushToken
+            CustomerPushToken.objects.filter(customer=customer).delete()     # Customer row rehti hai: cascade nahi
+
+        _best_effort("Customer push token cleanup", _push_tokens)
+        _best_effort("OTP cleanup", _otps)
+        _best_effort("OTP audit cleanup", _otp_audit)
+        _best_effort("Recently viewed cleanup", _recent)
+        _best_effort("Chat cleanup", _chat)
+        _best_effort("Customer order snapshot cleanup", _portal_orders)
+
+        # Keep the Customer row (orders/ledger depend on it) but remove all personal data.
+        Customer.objects.filter(pk=customer.pk).update(
+            name='Deleted User', contact_number=None, email=None, address=None,
+            ref_name_1=None, ref_contact_number_1=None,
+            ref_name_2=None, ref_contact_number_2=None,
+        )
+
+        # Deleting the login also deletes the CustomerProfile (CASCADE).
+        user.delete()
+
+
+def customer_has_active_orders(customer):
+    """Koi order abhi chal raha ho to account delete nahi hota (web + customer app dono)."""
+    return SaleOrder.objects.filter(customer=customer, status__in=ACTIVE_ORDER_STATUSES).exists()
+
+
 @customer_login_required
 @require_POST
 def delete_account_customer(request):
@@ -137,55 +201,7 @@ def delete_account_customer(request):
         return redirect('my_account')
 
     try:
-        with transaction.atomic():
-            phone = customer.contact_number
-
-            _drop_file(profile.profile_pic)
-            CustomerAddress.objects.filter(customer=customer).delete()
-
-            # Best-effort cleanup of other personal data (each step is optional).
-            def _otps():
-                if phone:
-                    CustomerOTP.objects.filter(phone=phone).delete()
-
-            def _otp_audit():
-                if phone:
-                    from ..models import OTPAuditLog
-                    OTPAuditLog.objects.filter(phone=phone).update(phone='deleted')
-
-            def _recent():
-                from ..models import RecentlyViewed
-                RecentlyViewed.objects.filter(customer=customer).delete()
-
-            def _chat():
-                from ..models import ChatConversation
-                ChatConversation.objects.filter(customer=customer).delete()
-
-            def _portal_orders():
-                from ..models import CustomerOrder
-                CustomerOrder.objects.filter(customer=customer).update(
-                    shipping_phone='', shipping_address='', billing_address=None)
-
-            def _push_tokens():
-                from ..models import CustomerPushToken
-                CustomerPushToken.objects.filter(customer=customer).delete()     # Customer row rehti hai: cascade nahi
-
-            _best_effort("Customer push token cleanup", _push_tokens)
-            _best_effort("OTP cleanup", _otps)
-            _best_effort("OTP audit cleanup", _otp_audit)
-            _best_effort("Recently viewed cleanup", _recent)
-            _best_effort("Chat cleanup", _chat)
-            _best_effort("Customer order snapshot cleanup", _portal_orders)
-
-            # Keep the Customer row (orders/ledger depend on it) but remove all personal data.
-            Customer.objects.filter(pk=customer.pk).update(
-                name='Deleted User', contact_number=None, email=None, address=None,
-                ref_name_1=None, ref_contact_number_1=None,
-                ref_name_2=None, ref_contact_number_2=None,
-            )
-
-            # Deleting the login also deletes the CustomerProfile (CASCADE).
-            user.delete()
+        wipe_customer_account(user)
     except Exception:
         logger.exception("Customer account deletion failed")
         messages.error(request, '❌ Something went wrong. Your account was not deleted. Please contact support.')

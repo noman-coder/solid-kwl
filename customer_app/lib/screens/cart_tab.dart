@@ -10,12 +10,13 @@ import '../widgets/empty_state.dart';
 import '../widgets/net_image.dart';
 import '../widgets/notice_card.dart';
 import '../widgets/skeleton.dart';
+import 'checkout_screen.dart';
 import 'login.dart';
 import 'product_detail.dart';
 
 /// Phase C7: Cart tab. Login customer ka server cart, guest ka phone wala cart - dono ek jaisa.
 /// Item card (qty stepper, swipe se hatao), subtotal, delivery fee, minimum order warning, free-delivery bar,
-/// "qeemat badal gayi" alert aur neeche checkout patti (checkout khud Phase C8 mein judega).
+/// "qeemat badal gayi" alert aur neeche checkout patti (Checkout dabane par C8 ka CheckoutScreen khulta hai).
 class CartTab extends StatefulWidget {
   const CartTab({super.key});
 
@@ -111,8 +112,8 @@ class _CartTabState extends State<CartTab> {
       _toast(fresh.checkoutMessage.isNotEmpty ? fresh.checkoutMessage : 'Cart theek karke dobara try karein.');
       return;
     }
-    // Checkout (address, delivery, payment, order) Phase C8 mein judega.
-    _toast('Checkout ka hissa agle phase (C8) mein aa raha hai. Aap ka cart mehfooz hai.');
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const CheckoutScreen()));
+    if (mounted) state.cart.refresh(silent: true);   // wapas aane par taza cart (order ho gaya ho to khali)
   }
 
   @override

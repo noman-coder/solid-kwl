@@ -483,3 +483,12 @@ VENDOR_API_RATE_WINDOW = int(os.environ.get('VENDOR_API_RATE_WINDOW', '60'))    
 # Login par IP ke hisab se hadd (phone + IP wale 5-galat-koshish lockout ke ilawa; phone badal badal kar ghalat koshish rokne ke liye)
 VENDOR_LOGIN_IP_LIMIT = 0 if 'test' in sys.argv else int(os.environ.get('VENDOR_LOGIN_IP_LIMIT', '60'))
 VENDOR_LOGIN_IP_WINDOW = int(os.environ.get('VENDOR_LOGIN_IP_WINDOW', '300'))     # seconds
+
+# --- Phase C17: Customer app API rate limit (login wale customer par customer ke hisab se, guest par IP ke hisab se) ---
+# 0 = band (tests mein khud band rehta hai). Zarurat ho to .env / environment se badlein.
+CUSTOMER_API_RATE_LIMIT = 0 if 'test' in sys.argv else int(os.environ.get('CUSTOMER_API_RATE_LIMIT', '240'))
+CUSTOMER_API_RATE_WINDOW = int(os.environ.get('CUSTOMER_API_RATE_WINDOW', '60'))      # seconds
+# Login par IP ke hisab se hadd (phone + IP wale 5-galat-koshish lockout ke ilawa)
+CUSTOMER_LOGIN_IP_LIMIT = 0 if 'test' in sys.argv else int(os.environ.get('CUSTOMER_LOGIN_IP_LIMIT', '60'))
+CUSTOMER_LOGIN_IP_WINDOW = int(os.environ.get('CUSTOMER_LOGIN_IP_WINDOW', '300'))     # seconds
+CUSTOMER_REGISTER_IP_LIMIT = 0 if 'test' in sys.argv else int(os.environ.get('CUSTOMER_REGISTER_IP_LIMIT', '20'))  # ek ghante mein

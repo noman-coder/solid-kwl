@@ -9,11 +9,14 @@ import '../utils.dart';
 import '../widgets/banner_carousel.dart';
 import '../widgets/content_width.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/favorite_stores_strip.dart';
 import '../widgets/product_mini.dart';
 import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/store_card.dart';
 import 'area_picker.dart';
+import 'coupons_screen.dart';
+import 'offers_screen.dart';
 import 'product_detail.dart';
 import 'search_screen.dart';
 import 'store_detail.dart';
@@ -248,7 +251,12 @@ class _HomeTabState extends State<HomeTab> {
                 ),
               ],
               if (d.coupons.isNotEmpty) ...[
-                const SectionHeader(title: 'Aap ke liye coupons'),
+                SectionHeader(
+                  title: 'Aap ke liye coupons',
+                  action: 'Sab dekhein',
+                  onAction: () => Navigator.of(context)
+                      .push<void>(MaterialPageRoute<void>(builder: (_) => const CouponsScreen())),
+                ),
                 SizedBox(
                   height: 104 * scale,
                   child: ListView.separated(
@@ -260,8 +268,14 @@ class _HomeTabState extends State<HomeTab> {
                   ),
                 ),
               ],
+              FavoriteStoresStrip(refreshToken: identityHashCode(d)),
               if (d.offers.isNotEmpty) ...[
-                const SectionHeader(title: 'Aaj ke offers'),
+                SectionHeader(
+                  title: 'Aaj ke offers',
+                  action: 'Sab dekhein',
+                  onAction: () => Navigator.of(context)
+                      .push<void>(MaterialPageRoute<void>(builder: (_) => const OffersScreen())),
+                ),
                 _ProductRow(items: d.offers, onTap: _openProduct),
               ],
               SectionHeader(

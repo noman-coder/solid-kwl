@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/products.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'fav_heart.dart';
 import 'net_image.dart';
 
 /// Grid ke columns aur har card ki unchai (chhote / bare phone aur text scale ke hisab se, taake kabhi overflow na ho).
@@ -20,7 +21,10 @@ class ProductGridCard extends StatelessWidget {
   final ProductItem item;
   final VoidCallback? onTap;
   final VoidCallback? onAdd;
-  const ProductGridCard({super.key, required this.item, this.onTap, this.onAdd});
+
+  /// Offer khatam hone ka chhota text (jaise "2 din baqi"); sirf tab dikhta hai jab koi aur badge na ho.
+  final String? endsText;
+  const ProductGridCard({super.key, required this.item, this.onTap, this.onAdd, this.endsText});
 
   static const double spacing = 10;
 
@@ -65,6 +69,38 @@ class ProductGridCard extends StatelessWidget {
                         decoration: BoxDecoration(color: kGreen, borderRadius: BorderRadius.circular(8)),
                         child: Text('${p.discountPercent}% off',
                             style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: FavHeart(kind: FavKind.product, id: p.id, name: p.name),
+                  ),
+                  if (badge.isEmpty && endsText != null && endsText!.isNotEmpty)
+                    Positioned(
+                      bottom: 6,
+                      left: 8,
+                      right: 50,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.timer_outlined, size: 12, color: Colors.white),
+                              const SizedBox(width: 3),
+                              Flexible(
+                                child: Text(endsText!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   if (badge.isNotEmpty)

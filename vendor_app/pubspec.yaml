@@ -1,7 +1,7 @@
-name: connect_vendors
+name: kconn_vendor
 description: Khanewal Connect Vendor app (store owner ke liye)
 publish_to: 'none'
-version: 1.0.0+21
+version: 1.0.0+19
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

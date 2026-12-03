@@ -11,6 +11,7 @@ import '../utils.dart';
 import '../widgets/cart_actions.dart';
 import '../widgets/content_width.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/fav_heart.dart';
 import '../widgets/net_image.dart';
 import '../widgets/notice_card.dart';
 import '../widgets/product_mini.dart';
@@ -149,6 +150,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       appBar: AppBar(
         title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17)),
         actions: [
+          FavHeart(kind: FavKind.product, id: p.id, name: p.name, style: FavStyle.plain),
           IconButton(icon: const Icon(Icons.share_rounded), tooltip: 'Share karein', onPressed: () => _share(d)),
         ],
       ),

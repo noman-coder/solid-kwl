@@ -22,6 +22,11 @@ Channels (customer app C11 mein inhi naam ke channel banayegi):
   order_updates -> 'Order updates' (high importance)
   offers        -> 'Offers' (alag, customer band kar sakta hai)
 
+Phase C16: har notify_customer / order event ke saath app ki INBOX mein bhi ek entry (CustomerNotification), chahe
+push na ja sake (FCM config / token na ho). Customer ki pasand (CustomerNotificationPrefs): 'order_updates' band ho to
+order ki push nahi jati (inbox mein entry phir bhi rehti hai - order ki history); 'offers' band ho to offer ki push aur
+inbox entry dono nahi. Inbox ki ghalti push ko kabhi nahi rokti (try/except).
+
 Message `data` mein hamesha 'type' hota hai (tap par app ko pata chale kahan kholna hai) aur order wale events
 mein 'order_id' + 'order_no' (tap -> Order Detail):
   order_accepted | order_rejected | order_cancelled | order_ready | rider_assigned | order_on_the_way |
@@ -78,6 +83,55 @@ def tokens_for(customer):
                 .values_list('token', flat=True))
 
 
+# ---------------------------------------------------------------- inbox + preferences (Phase C16)
+
+INBOX_KEEP = 100               # ek customer ki inbox mein zyada se zyada itni entries (purani khud hat jati hain)
+
+
+def prefs_for(customer):
+    """(order_updates, offers) - row na ho ya parh na saken to dono True (alert band karna customer ka wazeh faisla hai)."""
+    try:
+        from .models import CustomerNotificationPrefs
+        cid = _customer_id(customer)
+        row = CustomerNotificationPrefs.objects.filter(customer_id=cid).first() if cid else None
+        if row is None:
+            return True, True
+        return bool(row.order_updates), bool(row.offers)
+    except Exception:
+        logger.exception('customer_push prefs parhne mein ghalti')
+        return True, True
+
+
+def record_inbox(customer, title, body, data=None, channel=ORDER_CHANNEL):
+    """App ki inbox mein entry. Kabhi exception nahi uthati; entry ban jaye to us ka id, warna None."""
+    try:
+        from .models import CustomerNotification, SaleOrder
+        cid = _customer_id(customer)
+        if not cid:
+            return None
+        data = data or {}
+        kind = str(data.get('type') or ('offer' if channel == OFFERS_CHANNEL else 'info'))[:30]
+        order_id = data.get('order_id')
+        order_no = str(data.get('order_no') or '')[:40]
+        try:
+            order_id = int(order_id) if order_id else None
+        except (TypeError, ValueError):
+            order_id = None
+        if order_id and not SaleOrder.objects.filter(pk=order_id, customer_id=cid).exists():
+            order_id = None                 # doosre customer ka / hata hua order inbox se na jure
+        row = CustomerNotification.objects.create(
+            customer_id=cid, kind=kind, title=str(title or '')[:160], body=str(body or '')[:500],
+            order_id=order_id, order_no=order_no)
+        if CustomerNotification.objects.filter(customer_id=cid).count() > INBOX_KEEP:
+            keep = list(CustomerNotification.objects.filter(customer_id=cid)
+                        .order_by('-created_at', '-id').values_list('pk', flat=True)[:INBOX_KEEP])
+            CustomerNotification.objects.filter(customer_id=cid).exclude(pk__in=keep).delete()
+        return row.pk
+    except Exception:
+        logger.exception('customer inbox entry nahi ban saki')
+        return None
+
+
 # ---------------------------------------------------------------- sending
 
 def _deliver(tokens, title, body, data=None, tag=None, channel_id=None, ttl=None):
@@ -109,12 +163,21 @@ def push_async(tokens, title, body, data=None, tag=None, channel_id=None, ttl=No
 
 
 def notify_customer(customer, title, body, data=None, *, channel=ORDER_CHANNEL, tag=None, ttl=None):
-    """Is customer ke sab phones ko push (non-blocking). Return: kitne phones ko bheji gayi (0 = kuch nahi gaya).
+    """Is customer ke sab phones ko push (non-blocking) + app ki inbox mein entry.
+    Return: kitne phones ko push bheji gayi (0 = kuch nahi gaya; inbox entry phir bhi ban sakti hai).
 
     `customer`: Customer / CustomerProfile / customer id. Kabhi exception nahi uthati.
     `channel`: ORDER_CHANNEL (order status) ya OFFERS_CHANNEL (naya coupon / offer).
+    Customer ne us qism ke alert prefs mein band kiye hon to push nahi jati (offers band: inbox entry bhi nahi).
     """
     try:
+        order_on, offers_on = prefs_for(customer)
+        wanted = offers_on if channel == OFFERS_CHANNEL else order_on
+        if channel == OFFERS_CHANNEL and not offers_on:
+            return 0
+        record_inbox(customer, title, body, data, channel)
+        if not wanted:
+            return 0
         if not is_configured():
             return 0
         tokens = tokens_for(customer)
@@ -186,14 +249,12 @@ def notify_order_event(order_id, event, *, dedupe_extra=''):
     """
     def _go():
         try:
-            if not is_configured():
-                return
             from .models import DeliveryInfo, SaleOrder
             order = SaleOrder.objects.select_related('customer').filter(pk=order_id).first()
             if not order or not order.customer_id:
                 return
-            if not tokens_for(order.customer_id):
-                return                      # is customer ke paas app / push nahi: dedupe key bhi kharch na karo
+            # NOTE (C16): FCM config / token na ho tab bhi inbox entry banni chahiye - is liye yahan koi
+            # is_configured() / tokens wali early-return nahi; push ka faisla notify_customer karta hai.
             if not _first_time(f'cpush:{order_id}:{event}:{dedupe_extra}'):
                 return
             store = ''

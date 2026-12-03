@@ -35,7 +35,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils.timezone import now
 from django.views.decorators.csrf import csrf_exempt
@@ -146,12 +146,26 @@ def _no_store(view):
     return wrapper
 
 
+def _run_view(view, request, profile, *args, **kwargs):
+    """View chalao; Http404 -> saaf JSON 404, koi ghair-mutawaqqa galti -> JSON 500 (HTML page / traceback app ko kabhi nahi).
+
+    Log mein sirf exception ka traceback jata hai (request body / token / password kabhi nahi).
+    """
+    try:
+        return view(request, profile, *args, **kwargs)
+    except Http404:
+        return _err('Yeh cheez nahi mili', 404, code='not_found')
+    except Exception:
+        logger.exception('customer api unexpected error (%s)', getattr(view, '__name__', 'view'))
+        return _err('Kuch masla ho gaya. Thori der baad dobara try karein.', 500, code='server_error')
+
+
 def customer_api(methods):
     """csrf_exempt + method check + token check + rate limit + gzip.
 
     View ko (request, profile, ...) milta hai; customer = profile.customer.
     Rate limit: ek customer ke liye `CUSTOMER_API_RATE_LIMIT` requests / `CUSTOMER_API_RATE_WINDOW` second
-    (429 + `Retry-After`). Default band (settings mein lagayein; Phase C17 mein final value).
+    (429 + `Retry-After`). Default 240 / 60 sec (settings: CUSTOMER_API_RATE_LIMIT; 0 = band).
     """
     def deco(view):
         @csrf_exempt
@@ -167,7 +181,7 @@ def customer_api(methods):
                 resp = _err('Bohat zyada requests. Thori der ruk kar dobara try karein.', 429, code='rate_limited')
                 resp['Retry-After'] = str(window)
                 return _secure(resp)
-            return _secure(view(request, profile, *args, **kwargs))
+            return _secure(_run_view(view, request, profile, *args, **kwargs))
         return wrapper
     return deco
 
@@ -197,7 +211,7 @@ def customer_api_optional(methods):
                 resp = _err('Bohat zyada requests. Thori der ruk kar dobara try karein.', 429, code='rate_limited')
                 resp['Retry-After'] = str(window)
                 return _secure(resp)
-            return _secure(view(request, profile, *args, **kwargs))
+            return _secure(_run_view(view, request, profile, *args, **kwargs))
         return wrapper
     return deco
 

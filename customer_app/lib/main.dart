@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'screens/shell.dart';
 import 'services/app_state.dart';
 import 'services/net_fix.dart';
+import 'services/push.dart';
 import 'theme.dart';
 import 'utils.dart' show kAppName;
 import 'widgets/crash_view.dart';
@@ -27,6 +28,7 @@ Future<void> main() async {
       return true; // sambhal liya - app band nahi hogi
     };
     ErrorWidget.builder = (details) => kDebugMode ? ErrorWidget(details.exception) : const CrashView();
+    unawaited(Push.init()); // Firebase + notification channels (config na ho to khamoshi se band)
     final state = AppState();
     unawaited(state.init()); // token / save kiya hua customer padhna (splash tab tak dikhta hai)
     runApp(CustomerApp(state: state));

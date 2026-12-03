@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../models/customer.dart';
 import 'api.dart';
 import 'cart_controller.dart';
+import 'favorites_controller.dart';
+import 'push.dart';
 
 /// Chhota paigham jo shell snackbar mein dikhata hai (login / logout / session khatam).
 class AppEvent {
@@ -30,11 +32,62 @@ class AppState extends ChangeNotifier {
   /// Cart ke items ki ginti (tab ke badge ke liye).
   int get cartCount => cart.count;
 
+  /// Pasandida products / stores ki ids (Phase C12: dil ka nishan har card par). Guest ke liye khali.
+  final FavoritesController favorites = FavoritesController();
+
   AppState() {
     cart.addListener(notifyListeners);
+    favorites.addListener(notifyListeners);
   }
 
   bool refreshing = false;
+
+  /// Push aane / app wapas khulne par barhta hai - Orders tab aur khula Order Detail isay dekh kar chupke se taza ho jate hain.
+  int ordersVersion = 0;
+
+  /// Order ka status badalne ki khabar (push ya app wapas khuli): order screens taza hon.
+  void ordersChanged() {
+    ordersVersion++;
+    notifyListeners();
+  }
+
+  /// Inbox mein na-parhi notifications (bell ka badge). Guest / logout par 0.
+  int unreadNotifications = 0;
+
+  /// Naya push aane par barhta hai - khuli Notifications screen isay dekh kar chupke se taza ho jati hai.
+  int notificationsVersion = 0;
+
+  /// Server se na-parhi ginti (chupke se; net na ho to purani ginti rehti hai).
+  Future<void> refreshUnread() async {
+    if (Api.token == null) return;
+    try {
+      final n = await Api.notificationsUnread();
+      if (Api.token == null) return; // is dauran logout ho gaya
+      setUnread(n);
+    } catch (_) {
+      // net / server ka masla: badge purana rehne do
+    }
+  }
+
+  /// Ginti seedhi lagao (inbox screen ne server se taza ginti li).
+  void setUnread(int n) {
+    final v = n < 0 ? 0 : n;
+    if (v == unreadNotifications) return;
+    unreadNotifications = v;
+    notifyListeners();
+  }
+
+  /// Push aayi (app khuli hai): inbox mein nayi entry hai - ginti aur khuli inbox taza.
+  void notificationArrived() {
+    notificationsVersion++;
+    notifyListeners();
+    unawaited(refreshUnread());
+  }
+
+  /// Login hai to push chalu / token dobara register (bar bar bulana theek hai; guest ke liye kuch nahi).
+  void _syncPush() {
+    if (Api.token != null) unawaited(Push.sync());
+  }
 
   /// Area / location badalne par barhta hai - Home (aur aglay phases mein Stores / Products) isay dekh kar dobara load hote hain.
   int areaVersion = 0;
@@ -63,7 +116,12 @@ class AppState extends ChangeNotifier {
     booting = false;
     notifyListeners();
     unawaited(cart.init());
-    if (Api.token != null) unawaited(refreshMe());
+    if (Api.token != null) {
+      unawaited(refreshMe());
+      unawaited(favorites.refresh());
+      unawaited(refreshUnread());
+    }
+    _syncPush();
   }
 
   /// Taza customer server se. Net na ho to purana (phone mein save) dikhta rehta hai.
@@ -74,6 +132,7 @@ class AppState extends ChangeNotifier {
     try {
       final r = await Api.me();
       customer = r.customer;
+      _syncPush(); // net aaya: token server tak na pahuncha ho to ab pahunch jaye
     } on ApiException {
       // authExpired ho to _onAuthExpired chal chuka; net ka masla ho to purana data rehne do
     } catch (_) {
@@ -87,6 +146,9 @@ class AppState extends ChangeNotifier {
   void setCustomer(Customer c) {
     customer = c;
     notifyListeners();
+    _syncPush();
+    unawaited(favorites.refresh());
+    unawaited(refreshUnread());
   }
 
   /// Login ya register kamyab: customer lagao + (ho to) khush-aamdeed.
@@ -95,6 +157,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     if (message != null && message.isNotEmpty) say(message);
     unawaited(_mergeCartAfterLogin());
+    _syncPush();
+    unawaited(favorites.refresh());
+    unawaited(refreshUnread());
   }
 
   /// Guest ka local cart server cart mein jode (login ke baad); kuch na jur sake to paigham.
@@ -104,15 +169,32 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    await Api.logout();
+    final pushToken = Push.token; // server se is phone ka token hatane ke liye
+    await Api.logout(pushToken: pushToken);
+    unawaited(Push.stop()); // is phone par ab alert nahi aayega
     customer = null;
+    unreadNotifications = 0;
+    favorites.reset();
     await cart.reset();
     notifyListeners();
     say('Aap logout ho gaye.');
   }
 
-  void _onAuthExpired() {
+  /// Account server par hat gaya (C15): token pehle hi mit chuka; phone ki baqi cheezen bhi saaf.
+  Future<void> accountDeleted() async {
+    unawaited(Push.stop());
     customer = null;
+    unreadNotifications = 0;
+    favorites.reset();
+    await cart.reset();
+    notifyListeners();
+  }
+
+  void _onAuthExpired() {
+    unawaited(Push.stop()); // session khatam: is phone par alert band
+    customer = null;
+    unreadNotifications = 0;
+    favorites.reset();
     unawaited(cart.reset());
     notifyListeners();
     say('Aap ka session khatam ho gaya. Dobara login karein.');
@@ -154,6 +236,8 @@ class AppState extends ChangeNotifier {
   void dispose() {
     cart.removeListener(notifyListeners);
     cart.dispose();
+    favorites.removeListener(notifyListeners);
+    favorites.dispose();
     _events.close();
     super.dispose();
   }
