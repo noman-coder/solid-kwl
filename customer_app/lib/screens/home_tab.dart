@@ -31,6 +31,9 @@ import 'store_detail.dart';
 /// - Pull-to-refresh, skeleton loader, error + retry.
 /// - Net band ho to phone mein save kiya hua aakhri Home (shell ki patti 'Internet nahi hai' batati hai).
 /// - Area / login badalne par khud dobara load hota hai (AppState.areaVersion).
+/// Home ke neeche ek dafa mein itne products aate hain (baqi agle page par, scroll karne par).
+const int kHomeProductsPage = 30;
+
 class HomeTab extends StatefulWidget {
   const HomeTab({super.key});
 
@@ -48,7 +51,7 @@ class _HomeTabState extends State<HomeTab> {
   int _seq = 0; // purane (der se aaye) jawab ignore karne ke liye
   bool _promptChecked = false;
 
-  // Neeche ke products (3 ek row): page by page, neeche pahunchne par khud agle aate hain.
+  // Neeche ke products (3 ek row): 30-30 ke pages, agle products "Aur products dekhein" dabane par.
   final ScrollController _scroll = ScrollController();
   final List<ProductItem> _products = [];
   int _prodPage = 0;
@@ -60,19 +63,12 @@ class _HomeTabState extends State<HomeTab> {
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(_onScroll);
   }
 
   @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
-  }
-
-  void _onScroll() {
-    if (!_scroll.hasClients) return;
-    if (_prodFailed) return; // fail ho chuka ho to khud dobara na lagao, button se
-    if (_scroll.position.extentAfter < 700) _loadMoreProducts();
   }
 
   /// `reset` = shuru se (area / login badalne ya pull-to-refresh par).
@@ -91,7 +87,7 @@ class _HomeTabState extends State<HomeTab> {
       _prodFailed = false;
     });
     try {
-      final r = await Api.products(const ProductQuery(), page: _prodPage + 1);
+      final r = await Api.products(const ProductQuery(sort: 'popular'), page: _prodPage + 1, perPage: kHomeProductsPage);
       if (!mounted || seq != _prodSeq) return;
       setState(() {
         if (reset || _prodPage == 0) _products.clear();
@@ -381,7 +377,7 @@ class _HomeTabState extends State<HomeTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Products'),
+        const SectionHeader(title: 'Sab se zyada dekhe gaye'),
         if (_products.isEmpty && _prodLoading)
           const _ProductsSkeleton()
         else if (_products.isEmpty && _prodFailed)
@@ -426,8 +422,27 @@ class _HomeTabState extends State<HomeTab> {
             padding: EdgeInsets.symmetric(vertical: 16),
             child: Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5))),
           ),
-        if (_products.isNotEmpty && _prodFailed)
-          Center(child: TextButton(onPressed: _loadMoreProducts, child: const Text('Aur products dekhein'))),
+        if (_products.isNotEmpty && !_prodLoading && (_prodMore || _prodFailed))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Column(
+              children: [
+                if (_prodFailed)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 6),
+                    child: Text('Products nahi aa sake. Dobara koshish karein.', style: TextStyle(color: kMuted, fontSize: 13)),
+                  ),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _loadMoreProducts,
+                    icon: const Icon(Icons.expand_more_rounded),
+                    label: const Text('Aur products dekhein'),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }

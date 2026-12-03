@@ -502,11 +502,13 @@ class Api {
   // ------------------------------------------------------------------ products (Phase C6 ki API)
 
   /// Products ki list / search (filters + sort + page). Guest bhi chalta hai.
-  static Future<ProductListData> products(ProductQuery query, {int page = 1}) async {
+  /// `perPage`: ek page mein kitne products (khali = server ka default 24).
+  static Future<ProductListData> products(ProductQuery query, {int page = 1, int? perPage}) async {
     final q = <String, String>{
       ..._browseParams(),
       ...query.toParams(),
       if (page > 1) 'page': '$page',
+      if (perPage != null) 'per_page': '$perPage',
     };
     final path = Uri(path: '/api/customer/products/', queryParameters: q.isEmpty ? null : q).toString();
     final d = await _req('GET', path);

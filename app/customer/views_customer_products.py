@@ -30,7 +30,8 @@ import logging
 from decimal import Decimal
 
 from django.core.cache import cache
-from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models import Case, Count, IntegerField, OuterRef, Q, Subquery, Sum, Value, When
+from django.db.models.functions import Coalesce
 from django.http import JsonResponse
 
 from ..models import Category, Product, RecentlyViewed, VendorProfile
@@ -59,6 +60,7 @@ SEARCH_LOG_SECONDS = 30         # ek hi lafz ka dobara log is se pehle nahi
 SORTS = {
     'relevance': 'Sab se munasib',
     'newest': 'Naye pehle',
+    'popular': 'Sab se zyada dekhe gaye',
     'price_low': 'Qeemat: kam se zyada',
     'price_high': 'Qeemat: zyada se kam',
     'name': 'Naam (A-Z)',
@@ -110,6 +112,38 @@ def _relevance(qs, text):
         When(name__istartswith=text, then=Value(1)),
         When(name__icontains=text, then=Value(2)),
         default=Value(3), output_field=IntegerField())).order_by('rel_rank', 'name', 'id')
+
+
+def _popular(qs):
+    """Sab se zyada dekhe gaye pehle: Traffic Analytics ke product views (taza raw + purani daily summary)."""
+    from ..models import ShopTrafficDaily, ShopTrafficEvent
+    raw = (ShopTrafficEvent.objects.filter(product=OuterRef('pk'), event_type='product')
+           .order_by().values('product').annotate(c=Count('id')).values('c'))
+    old = (ShopTrafficDaily.objects.filter(product=OuterRef('pk'), kind='product')
+           .order_by().values('product').annotate(v=Sum('views')).values('v'))
+    return qs.annotate(
+        pop_views=Coalesce(Subquery(raw, output_field=IntegerField()), Value(0))
+        + Coalesce(Subquery(old, output_field=IntegerField()), Value(0))
+    ).order_by('-pop_views', '-id')
+
+
+def _log_app_view(request, profile, product):
+    """App par product khulne ka record (web log_product_view jaisa), taake 'sab se zyada dekhe gaye' mein app ke views bhi ginay jayen.
+    Session nahi banata; 10 minute mein ek hi product dobara ho to ek hi view. Kabhi masla nahi."""
+    try:
+        from app.shop_traffic import _device, _local_now, is_bot
+        if is_bot(request):
+            return
+        who = f'app-c{profile.pk}' if profile is not None else 'app-guest'
+        if not cache.add(f'cust_pv:{who}:{product.pk}', 1, 600):
+            return
+        from app.models import ShopTrafficEvent
+        day, hour = _local_now()
+        ShopTrafficEvent.objects.create(
+            event_type='product', day=day, hour=hour, session_key=who, product=product,
+            product_name=(product.name or '')[:200], path=request.path[:255], device=_device(request))
+    except Exception:
+        logger.warning('customer products: view log error', exc_info=True)
 
 
 def _filtered(request, area, text, category_id, master_id, store_id, in_stock):
@@ -194,6 +228,11 @@ def api_products(request, profile):
     if price_min is not None and price_max is not None and price_min > price_max:
         price_min, price_max = price_max, price_min
 
+    try:
+        size = max(1, min(int(request.GET.get('per_page') or PAGE_SIZE), 60))
+    except (TypeError, ValueError):
+        size = PAGE_SIZE
+
     sort = request.GET.get('sort') or ('relevance' if text else 'newest')
     if sort not in SORTS or (sort == 'relevance' and not text):
         sort = 'relevance' if text else 'newest'
@@ -217,6 +256,7 @@ def api_products(request, profile):
     if searched:
         ordered = {
             'relevance': lambda q: _relevance(q, searched),
+            'popular': _popular,
             'newest': lambda q: q.order_by('-id'),
             'price_low': lambda q: q.order_by('price', 'id'),
             'price_high': lambda q: q.order_by('-price', 'id'),
@@ -224,6 +264,7 @@ def api_products(request, profile):
         }
     else:
         ordered = {
+            'popular': _popular,
             'newest': lambda q: q.order_by('-id'),
             'price_low': lambda q: q.order_by('price', 'id'),
             'price_high': lambda q: q.order_by('-price', 'id'),
@@ -232,7 +273,7 @@ def api_products(request, profile):
     qs = ordered.get(sort, ordered['newest'])(qs)
 
     page = _page_number(request)
-    start = (page - 1) * PAGE_SIZE
+    start = (page - 1) * size
 
     if price_min is not None or price_max is not None or sort in ('price_low', 'price_high'):
         # Final qeemat (batch + discount + offer) par: Python mein, taake dikhne wali qeemat se hi filter / sort ho.
@@ -248,10 +289,10 @@ def api_products(request, profile):
         elif sort == 'price_high':
             priced.sort(key=lambda t: (-t[0], t[1].pk))
         total = len(priced)
-        items = [p for _price, p in priced[start:start + PAGE_SIZE]]
+        items = [p for _price, p in priced[start:start + size]]
     else:
         total = qs.count()
-        items = list(qs[start:start + PAGE_SIZE])
+        items = list(qs[start:start + size])
         vendor_offers.overlay(items)
 
     cards = [_card(p) for p in items]
@@ -280,9 +321,9 @@ def api_products(request, profile):
         'categories': categories,
         'products': cards,
         'page': page,
-        'page_size': PAGE_SIZE,
+        'page_size': size,
         'total': total,
-        'has_more': start + PAGE_SIZE < total,
+        'has_more': start + size < total,
         'currency': CURRENCY,
         'logged_in': profile is not None,
     })
@@ -360,6 +401,7 @@ def api_product_detail(request, profile, pk):
     vendor_offers.overlay([product])
     if profile is not None:
         _track_view(profile, product)
+    _log_app_view(request, profile, product)
 
     j = _card(product)
     stock = int(getattr(product, 'total_stock', 0) or 0)
