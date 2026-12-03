@@ -11,7 +11,7 @@ on:
 
 env:
   # App ka naam / package / server - sirf yahin se badlein (placeholder naam).
-  APP_NAME: 'Customer App'
+  APP_NAME: 'Khanewal Connect'
   APP_ID: 'com.khanewal.customer.app'
   API_BASE: 'https://khanewalconnect.store'
 
