@@ -477,6 +477,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         top: false,
         child: ContentWidth(
           maxWidth: 720,
+          shrinkHeight: true,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
             child: Row(

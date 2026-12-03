@@ -5,12 +5,17 @@ import 'package:flutter/material.dart';
 class ContentWidth extends StatelessWidget {
   final Widget child;
   final double maxWidth;
-  const ContentWidth({super.key, required this.child, this.maxWidth = 560});
+
+  /// true ho to sirf child jitni height leta hai (bottomNavigationBar / neeche ki patti ke liye zaroori,
+  /// warna patti poori screen ghair leti hai).
+  final bool shrinkHeight;
+  const ContentWidth({super.key, required this.child, this.maxWidth = 560, this.shrinkHeight = false});
 
   @override
   Widget build(BuildContext context) {
     return Align(
       alignment: Alignment.topCenter,
+      heightFactor: shrinkHeight ? 1 : null,
       child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: child),
     );
   }

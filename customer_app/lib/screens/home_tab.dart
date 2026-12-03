@@ -2,18 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/home.dart';
+import '../models/products.dart';
 import '../services/api.dart';
 import '../services/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/banner_carousel.dart';
+import '../widgets/cart_actions.dart';
 import '../widgets/content_width.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/favorite_stores_strip.dart';
 import '../widgets/product_mini.dart';
+import '../widgets/product_tiny_card.dart';
 import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
-import '../widgets/store_card.dart';
+import '../widgets/store_rows.dart';
 import 'area_picker.dart';
 import 'coupons_screen.dart';
 import 'offers_screen.dart';
@@ -44,6 +47,67 @@ class _HomeTabState extends State<HomeTab> {
   String _key = '';
   int _seq = 0; // purane (der se aaye) jawab ignore karne ke liye
   bool _promptChecked = false;
+
+  // Neeche ke products (3 ek row): page by page, neeche pahunchne par khud agle aate hain.
+  final ScrollController _scroll = ScrollController();
+  final List<ProductItem> _products = [];
+  int _prodPage = 0;
+  bool _prodMore = true;
+  bool _prodLoading = false;
+  bool _prodFailed = false;
+  int _prodSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    if (_prodFailed) return; // fail ho chuka ho to khud dobara na lagao, button se
+    if (_scroll.position.extentAfter < 700) _loadMoreProducts();
+  }
+
+  /// `reset` = shuru se (area / login badalne ya pull-to-refresh par).
+  Future<void> _loadMoreProducts({bool reset = false}) async {
+    if (reset) {
+      _prodSeq++;
+      _prodPage = 0;
+      _prodMore = true;
+      _prodLoading = false;
+      _prodFailed = false;
+    }
+    if (_prodLoading || !_prodMore) return;
+    final seq = _prodSeq;
+    setState(() {
+      _prodLoading = true;
+      _prodFailed = false;
+    });
+    try {
+      final r = await Api.products(const ProductQuery(), page: _prodPage + 1);
+      if (!mounted || seq != _prodSeq) return;
+      setState(() {
+        if (reset || _prodPage == 0) _products.clear();
+        _products.addAll(r.products);
+        _prodPage = r.page;
+        _prodMore = r.hasMore && r.products.isNotEmpty;
+        _prodLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || seq != _prodSeq) return;
+      setState(() {
+        _prodLoading = false;
+        _prodFailed = true;
+      });
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -93,7 +157,10 @@ class _HomeTabState extends State<HomeTab> {
     if (fresh == null && shown != null && err != null && !err.isNetwork) {
       AppScope.read(context).say(err.message);
     }
-    if (fresh != null) _maybePromptArea(fresh);
+    if (fresh != null) {
+      _maybePromptArea(fresh);
+      _loadMoreProducts(reset: true);
+    }
   }
 
   /// Pehli dafa (aur area na ho) to area picker khud khul jaye; dobara zabardasti nahi.
@@ -160,6 +227,7 @@ class _HomeTabState extends State<HomeTab> {
     final scale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3).toDouble();
     final name = state.customer?.firstName;
     return ListView(
+      controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.only(bottom: 28),
       children: [
@@ -286,34 +354,103 @@ class _HomeTabState extends State<HomeTab> {
               if (d.stores.isEmpty)
                 _NoStores(data: d, onChangeArea: () => showAreaPicker(context))
               else
+                StoreRows(stores: d.stores, onTap: (st) => openStore(context, st.id, preview: st)),
+              if (d.stores.isNotEmpty && d.storesOutsideCount > 0)
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Column(
-                    children: [
-                      for (final st in d.stores)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: StoreCardTile(store: st, onTap: () => openStore(context, st.id, preview: st)),
-                        ),
-                      if (d.storesOutsideCount > 0)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            '${d.storesOutsideCount} aur stores doosre areas mein hain.',
-                            style: const TextStyle(color: kMuted, fontSize: 13),
-                          ),
-                        ),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                  child: Text(
+                    '${d.storesOutsideCount} aur stores doosre areas mein hain.',
+                    style: const TextStyle(color: kMuted, fontSize: 13),
                   ),
                 ),
               if (d.recentlyViewed.isNotEmpty) ...[
                 const SectionHeader(title: 'Haal hi mein dekhe'),
                 _ProductRow(items: d.recentlyViewed, onTap: _openProduct),
               ],
+              _productsSection(context),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  /// Neeche ke products: chhote card, ek row mein 3.
+  Widget _productsSection(BuildContext context) {
+    if (_products.isEmpty && !_prodLoading && !_prodFailed) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'Products'),
+        if (_products.isEmpty && _prodLoading)
+          const _ProductsSkeleton()
+        else if (_products.isEmpty && _prodFailed)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                const Expanded(child: Text('Products nahi aa sake.', style: TextStyle(color: kMuted))),
+                TextButton(onPressed: () => _loadMoreProducts(reset: true), child: const Text('Dobara koshish karein')),
+              ],
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: LayoutBuilder(builder: (context, c) {
+              final tile = ProductTinyCard.tileWidth(c.maxWidth);
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: EdgeInsets.zero,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: ProductTinyCard.columns,
+                  mainAxisSpacing: ProductTinyCard.spacing,
+                  crossAxisSpacing: ProductTinyCard.spacing,
+                  mainAxisExtent: ProductTinyCard.extentFor(context, tile),
+                ),
+                itemCount: _products.length,
+                itemBuilder: (_, i) {
+                  final it = _products[i];
+                  return ProductTinyCard(
+                    item: it,
+                    onTap: () => _openProduct(it.card),
+                    onAdd: () => addProductToCart(context, card: it.card, stock: it.stock),
+                  );
+                },
+              );
+            }),
+          ),
+        if (_products.isNotEmpty && _prodLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5))),
+          ),
+        if (_products.isNotEmpty && _prodFailed)
+          Center(child: TextButton(onPressed: _loadMoreProducts, child: const Text('Aur products dekhein'))),
+      ],
+    );
+  }
+}
+
+class _ProductsSkeleton extends StatelessWidget {
+  const _ProductsSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: LayoutBuilder(builder: (context, c) {
+        final tile = ProductTinyCard.tileWidth(c.maxWidth);
+        final h = ProductTinyCard.extentFor(context, tile);
+        return SkeletonScope(
+          child: Wrap(
+            spacing: ProductTinyCard.spacing,
+            runSpacing: ProductTinyCard.spacing,
+            children: [for (var i = 0; i < 6; i++) SkeletonBox(width: tile, height: h, radius: 14)],
+          ),
+        );
+      }),
     );
   }
 }

@@ -302,7 +302,7 @@ def _order_items(order):
     for it in order.items.select_related('product'):
         price = it.price or ZERO
         items.append({'name': getattr(it.product, 'name', '?'), 'qty': it.qty,
-                      'price': float(price), 'total': float(price * it.qty)})
+                      'price': float(price), 'total': float(price * Decimal(str(it.qty or 0)))})
     return items
 
 

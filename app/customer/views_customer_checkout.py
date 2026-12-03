@@ -254,7 +254,7 @@ def _order_json(order):
     """Place hone ke baad / duplicate par wahi shakal."""
     prof = store_orders.get_store_profile(order.vendor_id) if order.vendor_id else None
     items = list(order.items.select_related('product'))
-    subtotal = sum((i.price or ZERO) * i.qty for i in items) if items else ZERO
+    subtotal = sum(((i.price or ZERO) * Decimal(str(i.qty or 0)) for i in items), ZERO) if items else ZERO
     total = store_orders.order_payable_total(order)
     eta = ''
     if prof:
@@ -356,7 +356,7 @@ def _after_commit(order_id, customer_id, final_total, payment_method):
                 if customer.email:
                     from ..utils.email_helper import send_customer_order_email
                     summary = [{'name': getattr(i.product, 'name', '?'), 'qty': i.qty, 'price': float(i.price),
-                                'total': float(i.price * i.qty)} for i in order.items.select_related('product')]
+                                'total': float(i.price * Decimal(str(i.qty or 0)))} for i in order.items.select_related('product')]
                     send_customer_order_email(
                         recipient_email=customer.email, order_no=order.order_no, customer_name=customer.name,
                         order_summary=summary, total_amount=float(final_total), payment_method=payment_method,

@@ -665,6 +665,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           border: Border(top: BorderSide(color: kBorder)),
         ),
         child: ContentWidth(
+          shrinkHeight: true,
           child: Row(
             children: [
               if (d.canCancel) ...[
