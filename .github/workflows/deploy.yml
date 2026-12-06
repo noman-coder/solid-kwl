@@ -4,7 +4,7 @@ name: Django CI/CD Pipeline
 # Persistence = encrypted snapshots on Google Drive (rclone, folder "hassan_shops").
 #   start of run : restore latest snapshot -> local MySQL (first ever run: fresh DB)
 #   every 30 min : snapshot -> Drive
-#   end of run   : stop server, final snapshot -> Drive, keep latest 10
+#   end of run   : stop server, final snapshot -> Drive, tiered retention (10 recent + 7 daily + 4 weekly, rest archived to _old for 30 days)
 # No Aiven / cloud MySQL anywhere.
 
 on:
@@ -297,13 +297,38 @@ jobs:
 
           STAGE="rotation"
           if rclone lsjson "$DRIVE_DIR" --files-only --include "db_snapshot_*" \
-               | jq -r 'sort_by(.ModTime) | .[].Name' > "$HELPER_DIR/all_snaps.txt"; then
-            TOTAL=$(wc -l < "$HELPER_DIR/all_snaps.txt")
-            if [ "$TOTAL" -gt 10 ]; then
-              head -n $((TOTAL - 10)) "$HELPER_DIR/all_snaps.txt" | while read -r F; do
-                [ -n "$F" ] && rclone deletefile "$DRIVE_DIR/$F" && echo "rotated out: $F"
-              done
-            fi
+               | jq -r '.[].Name' | sort > "$HELPER_DIR/all_snaps.txt"; then
+
+            KEEP="$HELPER_DIR/keep.txt"; : > "$KEEP"
+
+            # 1) newest 10
+            tail -n 10 "$HELPER_DIR/all_snaps.txt" >> "$KEEP"
+
+            # 2) newest snapshot of each day, last 7 days
+            awk -F_ '{last[$3]=$0} END{for(d in last) print d" "last[d]}' "$HELPER_DIR/all_snaps.txt" \
+              | sort > "$HELPER_DIR/daily.txt"
+            sort -r "$HELPER_DIR/daily.txt" | head -n 7 | cut -d' ' -f2 >> "$KEEP"
+
+            # 3) newest snapshot of each week, last 4 weeks
+            while read -r D F; do
+              echo "$(date -d "${D:0:4}-${D:4:2}-${D:6:2}" +%G-%V) $F"
+            done < "$HELPER_DIR/daily.txt" \
+              | awk '{last[$1]=$2} END{for(w in last) print w" "last[w]}' \
+              | sort -r | head -n 4 | cut -d' ' -f2 >> "$KEEP"
+
+            # 4) never touch the snapshot we restored from
+            cat "$HELPER_DIR/restored_name" 2>/dev/null >> "$KEEP"
+
+            sort -u "$KEEP" -o "$KEEP"
+            grep -vxFf "$KEEP" "$HELPER_DIR/all_snaps.txt" > "$HELPER_DIR/to_archive.txt" || true
+
+            # move to _old instead of deleting
+            while read -r F; do
+              [ -n "$F" ] && rclone moveto "$DRIVE_DIR/$F" "$DRIVE_DIR/_old/$F" && echo "archived: $F"
+            done < "$HELPER_DIR/to_archive.txt"
+
+            # really delete only after 30 days in _old
+            rclone delete "$DRIVE_DIR/_old" --min-age 30d 2>/dev/null || true
           else
             bash "$HELPER_DIR/notify.sh" "DB snapshot uploaded, rotation FAILED" "warning" "default" \
               "$(printf '%s\n' "Uploaded: $NAME" "Stage: rotation (listing Drive snapshots failed)" "Old snapshots were NOT deleted.")"
