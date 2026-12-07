@@ -1,5 +1,26 @@
 name: Django CI/CD Pipeline
 
+# DB design: MySQL runs ONLY on the GitHub runner (service container).
+# Persistence = encrypted snapshots on Google Drive (rclone, folder "hassan_shops").
+#   start of run : restore latest snapshot -> local MySQL (first ever run: fresh DB)
+#   every 30 min : snapshot -> Drive (main folder)
+#   end of run   : stop server, notify "APP PAUSED", final snapshot -> Drive (main + _old)
+#
+# ntfy topics come from GitHub Secrets (nothing hard-coded):
+#   NTFY_TOPIC_DB    : snapshot / restore / migration alerts
+#   NTFY_TOPIC_LIVE  : "App Live" + "Forced migration done"
+#   NTFY_TOPIC_PAUSE : "APP PAUSED" (with runner link)
+#   (a missing/empty secret just skips that notification)
+#
+# Python packages: installed once into ~/venv and cached (actions/cache).
+#   Next runs restore the venv from cache and skip pip install completely.
+#   Cache key = python version + hash of .ci-requirements.txt (written below).
+#
+# Drive layout (every file is named BACKUP_<PKT date-time>__<original name>):
+#   hassan_shops/        newest 10 snapshots (every 30-min snapshot + the final one)
+#   hassan_shops/_old/   newest 30 snapshots: files rolled out of main + a copy of every
+#                        final (close) snapshot. Anything older than the newest 30 is deleted.
+# No Aiven / cloud MySQL anywhere.
 
 on:
   push:
@@ -269,6 +290,8 @@ jobs:
           set -uo pipefail
 
           MIN_PCT=60
+          MAIN_KEEP=10     # newest snapshots kept in the main folder
+          OLD_KEEP=70      # newest snapshots kept in _old
           STAGE="start"
           OLD="$DRIVE_DIR/_old"
           ROT="$HELPER_DIR/rot"
@@ -285,7 +308,7 @@ jobs:
             exit 1
           }
 
-          # ---- helpers for naming + tiered retention ----------------------------
+          # ---- naming + retention ------------------------------------------------
           # original name: db_snapshot_YYYYMMDD_HHMMSS.sql.gz.enc  (UTC time of the runner)
           # drive name   : BACKUP_YYYY-MM-DD_HH-MM-SS_PKT__<original name>
 
@@ -301,117 +324,82 @@ jobs:
 
           inset() { grep -qxF -- "$1" "$ROT/$2" 2>/dev/null; }
 
-          sel_gap() {  # stdin: originals newest first. $1 = min gap seconds, $2 = how many
-            local o e last="" n=0
-            while read -r o; do
-              [ -z "$o" ] && continue
-              e=$(ep "$o")
-              if [ -z "$last" ] || [ $((last - e)) -ge "$1" ]; then
-                echo "$o"; last=$e; n=$((n + 1))
-                [ "$n" -ge "$2" ] && break
-              fi
-            done
-          }
-
-          pick() {  # newest original per day|week|month, newest $2 buckets
-            local o k
-            while read -r o; do
-              [ -z "$o" ] && continue
-              case "$1" in
-                day)   k="${o:12:8}" ;;
-                week)  k=$(date -d "${o:12:4}-${o:16:2}-${o:18:2}" +%G-%V) ;;
-                month) k="${o:12:6}" ;;
-              esac
-              echo "$k $o"
-            done < "$ROT/all.txt" \
-              | awk '{last[$1]=$2} END{for(k in last) print k" "last[k]}' \
-              | sort -r | head -n "$2" | cut -d' ' -f2
-          }
-
-          place() {  # make sure every original in set $2 has a copy inside _old/$1
-            local tier="$1" set="$2" o src
-            while read -r o; do
-              [ -z "$o" ] && continue
-              if awk -F'\t' -v o="$o" -v d="_old/$tier/" '$1==o && index($2,d)==1 {f=1} END{exit !f}' "$ROT/map.tsv"; then
-                continue
-              fi
-              src=$(awk -F'\t' -v o="$o" '$1==o {print (index($2,"_old/")==1 ? "1" : "0") "\t" $2}' "$ROT/map.tsv" \
-                    | sort | head -n 1 | cut -f2)
-              [ -z "$src" ] && continue
-              rclone copyto "$DRIVE_DIR/$src" "$OLD/$tier/$(pretty "$o")" || return 1
-              echo "[snapshot:$MODE] $tier <- $(pretty "$o")"
-            done < "$ROT/$set"
-          }
-
           rotate() {
             rm -rf "$ROT"; mkdir -p "$ROT"
-            rclone lsjson "$DRIVE_DIR" -R --files-only --include "*db_snapshot_*" \
-              | jq -r '.[].Path' | sort > "$ROT/paths.txt" || return 1
+            local p b o r newest
 
-            # map: original-name <TAB> path
-            local p b
-            while read -r p; do
-              [ -z "$p" ] && continue
-              b="${p##*/}"
-              printf '%s\t%s\n' "${b##*__}" "$p"
-            done < "$ROT/paths.txt" | sort > "$ROT/map.tsv"
-            cut -f1 "$ROT/map.tsv" | sort -u > "$ROT/all.txt"
-
-            local r
             r=$(cat "$HELPER_DIR/restored_name" 2>/dev/null || echo "")
             r="${r##*/}"; RESTORED_ORIG="${r##*__}"
 
-            # 1) main folder: newest 10 (+ the one we restored from)
-            tail -n 10 "$ROT/all.txt" > "$ROT/main.set"
-            echo "$RESTORED_ORIG" >> "$ROT/main.set"
-            sort -u "$ROT/main.set" -o "$ROT/main.set"
-
-            # 2) _daily  : every ~5 hours, last 3 files
-            tac "$ROT/all.txt" | sel_gap 18000 3 > "$ROT/daily.set"
-            # 3) _weekly : one per day, last 7 days
-            pick day 7 > "$ROT/weekly.set"
-            # 4) _monthly: one per week, last 4 weeks
-            pick week 4 > "$ROT/monthly.set"
-            # 5) _yearly : one per month, last 12 months
-            pick month 12 > "$ROT/yearly.set"
-
-            # copy into tier folders FIRST (nothing is removed before this succeeds)
-            place _daily   daily.set   || return 1
-            place _weekly  weekly.set  || return 1
-            place _monthly monthly.set || return 1
-            place _yearly  yearly.set  || return 1
-
-            # originals that are safely kept somewhere
-            { awk -F'\t' '$2 !~ /\//{print $1}' "$ROT/map.tsv" | grep -xFf "$ROT/main.set" || true
-              cat "$ROT/daily.set" "$ROT/weekly.set" "$ROT/monthly.set" "$ROT/yearly.set"
-            } | sort -u > "$ROT/covered.set"
-
-            # cleanup: remove duplicates, move the rest to _old/_expired (30 days grace)
-            local o d
+            # 1) _old: flatten legacy sub-folders (_daily/_weekly/_monthly/_yearly/_expired)
+            #    and drop duplicates. Flat files sort first, so they win over sub-folder copies.
+            rclone lsjson "$OLD" -R --files-only --include "*db_snapshot_*" 2>/dev/null \
+              | jq -r '.[].Path' | sort > "$ROT/old_paths.txt" || true
+            : > "$ROT/old_seen.txt"
             while read -r p; do
               [ -z "$p" ] && continue
-              b="${p##*/}"; o="${b##*__}"; d="${p%/*}"
-              [ "$d" = "$p" ] && d="."
-              case "$d" in
-                .)            inset "$o" main.set    && continue ;;
-                _old/_daily)  inset "$o" daily.set   && continue ;;
-                _old/_weekly) inset "$o" weekly.set  && continue ;;
-                _old/_monthly) inset "$o" monthly.set && continue ;;
-                _old/_yearly) inset "$o" yearly.set  && continue ;;
-                _old/_expired) continue ;;
-              esac
-              [ "$o" = "$RESTORED_ORIG" ] && continue
-              if inset "$o" covered.set; then
-                rclone deletefile "$DRIVE_DIR/$p" && echo "removed duplicate: $p"
-              else
-                rclone moveto "$DRIVE_DIR/$p" "$OLD/_expired/$b" \
-                  && { rclone touch "$OLD/_expired/$b" || true; } \
-                  && echo "expired: $b"
+              b="${p##*/}"; o="${b##*__}"
+              if inset "$o" old_seen.txt; then
+                rclone deletefile "$OLD/$p" || true
+                continue
               fi
-            done < "$ROT/paths.txt"
+              echo "$o" >> "$ROT/old_seen.txt"
+              if [ "$p" != "$b" ]; then
+                rclone moveto "$OLD/$p" "$OLD/$b" || return 1
+                echo "[snapshot:$MODE] moved legacy file to _old: $b"
+              fi
+            done < "$ROT/old_paths.txt"
 
-            # really delete only after 30 days in _expired
-            rclone delete "$OLD/_expired" --min-age 30d 2>/dev/null || true
+            # 2) main folder: newest MAIN_KEEP (+ the one we restored from) stay,
+            #    the rest roll out into _old
+            rclone lsjson "$DRIVE_DIR" --files-only --include "*db_snapshot_*" \
+              | jq -r '.[].Name' > "$ROT/main_names.txt" || return 1
+            while read -r b; do
+              [ -z "$b" ] && continue
+              printf '%s\t%s\n' "${b##*__}" "$b"
+            done < "$ROT/main_names.txt" | sort -r > "$ROT/main.tsv"
+
+            head -n "$MAIN_KEEP" "$ROT/main.tsv" | cut -f1 > "$ROT/main.keep"
+            echo "$RESTORED_ORIG" >> "$ROT/main.keep"
+            newest=$(head -n 1 "$ROT/main.tsv" | cut -f2)
+
+            while IFS=$'\t' read -r o b; do
+              [ -z "$o" ] && continue
+              inset "$o" main.keep && continue
+              if inset "$o" old_seen.txt; then
+                rclone deletefile "$DRIVE_DIR/$b" && echo "[snapshot:$MODE] removed (already in _old): $b"
+              else
+                rclone moveto "$DRIVE_DIR/$b" "$OLD/$b" \
+                  && echo "$o" >> "$ROT/old_seen.txt" \
+                  && echo "[snapshot:$MODE] main -> _old: $b"
+              fi
+            done < "$ROT/main.tsv"
+
+            # 3) final (close) snapshot: also keep a copy in _old
+            if [ "$MODE" = "final" ] && [ -n "$newest" ]; then
+              o="${newest##*__}"
+              if ! inset "$o" old_seen.txt; then
+                rclone copyto "$DRIVE_DIR/$newest" "$OLD/$newest" \
+                  && echo "$o" >> "$ROT/old_seen.txt" \
+                  && echo "[snapshot:$MODE] final copy -> _old: $newest"
+              fi
+            fi
+
+            # 4) _old: keep newest OLD_KEEP, delete the rest
+            rclone lsjson "$OLD" --files-only --include "*db_snapshot_*" 2>/dev/null \
+              | jq -r '.[].Name' > "$ROT/old_names.txt" || true
+            while read -r b; do
+              [ -z "$b" ] && continue
+              printf '%s\t%s\n' "${b##*__}" "$b"
+            done < "$ROT/old_names.txt" | sort -r > "$ROT/old.tsv"
+            tail -n +"$((OLD_KEEP + 1))" "$ROT/old.tsv" | while IFS=$'\t' read -r o b; do
+              [ -z "$o" ] && continue
+              [ "$o" = "$RESTORED_ORIG" ] && continue
+              rclone deletefile "$OLD/$b" && echo "[snapshot:$MODE] deleted from _old (older than newest $OLD_KEEP): $b"
+            done
+
+            # 5) remove the now-empty legacy folders
+            rclone rmdirs "$OLD" --leave-root 2>/dev/null || true
             return 0
           }
           # -----------------------------------------------------------------------
@@ -493,14 +481,14 @@ jobs:
           STAGE="rotation"
           if ! rotate; then
             bash "$HELPER_DIR/notify.sh" "DB snapshot uploaded, rotation FAILED" "warning" "default" \
-              "$(printf '%s\n' "Uploaded: $DRIVE_NAME" "Stage: rotation (listing/copying Drive snapshots failed)" "Old snapshots were NOT removed.")"
+              "$(printf '%s\n' "Uploaded: $DRIVE_NAME" "Stage: rotation (listing/moving Drive snapshots failed)" "Old snapshots may not have been cleaned up.")"
           fi
 
           if [ "$MODE" = "final" ]; then
             PCT_TXT=""
             [ "$OLD_SIZE" -gt 0 ] && PCT_TXT=" = $((NEW_SIZE * 100 / OLD_SIZE))% of restored"
             bash "$HELPER_DIR/notify.sh" "DB Backup Successful" "white_check_mark,database" "default" \
-              "$(printf '%s\n' "Backup: $DRIVE_NAME" "Original name: $NAME" "Raw size: $NEW_SIZE bytes${PCT_TXT}" "Restored from: $OLD_NAME ($OLD_SIZE bytes)")"
+              "$(printf '%s\n' "Backup: $DRIVE_NAME" "Original name: $NAME" "Raw size: $NEW_SIZE bytes${PCT_TXT}" "Restored from: $OLD_NAME ($OLD_SIZE bytes)" "Saved in: main + _old")"
           fi
           SHEOF
           chmod +x "$RUNNER_TEMP/snapshot.sh"
@@ -518,7 +506,7 @@ jobs:
           }
 
           if [ "$RESTORE_TARGET" = "list" ] || [ "$RESTORE_TARGET" = "ls" ]; then
-            echo "=== AVAILABLE SNAPSHOTS (main + _old tiers) ==="
+            echo "=== AVAILABLE SNAPSHOTS (main + _old) ==="
             rclone lsl "$DRIVE_DIR" -R --include "*db_snapshot_*" || true
             echo "=== list done; continuing with LATEST ==="
             RESTORE_TARGET="latest"
@@ -862,5 +850,5 @@ jobs:
 
           sleep 3
 
-          # 3) Final DB snapshot to Drive
+          # 3) Final DB snapshot to Drive (main + _old)
           bash "$HELPER_DIR/snapshot.sh" final
