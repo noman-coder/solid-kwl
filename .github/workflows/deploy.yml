@@ -4,7 +4,15 @@ name: Django CI/CD Pipeline
 # Persistence = encrypted snapshots on Google Drive (rclone, folder "hassan_shops").
 #   start of run : restore latest snapshot -> local MySQL (first ever run: fresh DB)
 #   every 30 min : snapshot -> Drive
-#   end of run   : stop server, final snapshot -> Drive, tiered retention (10 recent + 7 daily + 4 weekly, rest archived to _old for 30 days)
+#   end of run   : stop server, notify "APP PAUSED", final snapshot -> Drive, tiered retention
+#
+# Drive layout (every file is named BACKUP_<PKT date-time>__<original name>):
+#   hassan_shops/            newest 10 snapshots
+#   hassan_shops/_old/_daily/    every ~5 hours, last 3 files
+#   hassan_shops/_old/_weekly/   one per day,   last 7 days
+#   hassan_shops/_old/_monthly/  one per week,  last 4 weeks
+#   hassan_shops/_old/_yearly/   one per month, last 12 months
+#   hassan_shops/_old/_expired/  anything no longer needed, deleted after 30 days
 # No Aiven / cloud MySQL anywhere.
 
 on:
@@ -13,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       restore_action:
-        description: 'Empty = latest. Or snapshot file name to restore, or "list" to print available snapshots.'
+        description: 'Empty = latest. Or snapshot file name (full or original name) to restore, or "list" to print available snapshots.'
         required: false
         default: ''
   repository_dispatch:
@@ -78,25 +86,8 @@ jobs:
           python-version: '3.13'
           cache: 'pip'
 
-      - name: Wait for Previous Workflow Runs to Complete
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          CURRENT_RUN_ID="${{ github.run_id }}"
-          REPO="${{ github.repository }}"
-          BRANCH="${{ github.ref_name }}"
-          while true; do
-            OLDER_RUNS=$(gh api "repos/$REPO/actions/runs?branch=$BRANCH&per_page=20" --jq "[.workflow_runs[] | select(.id < $CURRENT_RUN_ID and (.status == \"in_progress\" or .status == \"queued\")) | .id]")
-            TOTAL_PENDING=$(echo "$OLDER_RUNS" | jq 'length')
-            if [ "${TOTAL_PENDING:-0}" -gt 0 ]; then
-              echo "Older run(s) $OLDER_RUNS still active. Holding (ID: $CURRENT_RUN_ID)..."
-              sleep 10
-            else
-              echo "No older active runs. Proceeding."
-              break
-            fi
-          done
-
+      # NOTE: pip/system install MUST stay BEFORE "Wait for Previous Workflow Runs",
+      # so everything is installed and ready while this run waits for older runs.
       - name: Install Pips & System Tools
         run: |
           if ! getent hosts archive.ubuntu.com >/dev/null 2>&1; then
@@ -145,6 +136,25 @@ jobs:
             django-dbbackup django-axes reportlab openpyxl pillow python-barcode qrcode \
             cryptography python-dotenv requests django-pwa whitenoise \
             django-cloudinary-storage rembg numpy google-auth
+
+      - name: Wait for Previous Workflow Runs to Complete
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CURRENT_RUN_ID="${{ github.run_id }}"
+          REPO="${{ github.repository }}"
+          BRANCH="${{ github.ref_name }}"
+          while true; do
+            OLDER_RUNS=$(gh api "repos/$REPO/actions/runs?branch=$BRANCH&per_page=20" --jq "[.workflow_runs[] | select(.id < $CURRENT_RUN_ID and (.status == \"in_progress\" or .status == \"queued\")) | .id]")
+            TOTAL_PENDING=$(echo "$OLDER_RUNS" | jq 'length')
+            if [ "${TOTAL_PENDING:-0}" -gt 0 ]; then
+              echo "Older run(s) $OLDER_RUNS still active. Holding (ID: $CURRENT_RUN_ID)..."
+              sleep 10
+            else
+              echo "No older active runs. Proceeding."
+              break
+            fi
+          done
 
       - name: Parse Trigger Source & Inputs
         env:
@@ -209,6 +219,8 @@ jobs:
 
           MIN_PCT=60
           STAGE="start"
+          OLD="$DRIVE_DIR/_old"
+          ROT="$HELPER_DIR/rot"
 
           db_rows() {
             MYSQL_PWD=root mysql -h 127.0.0.1 -P 3306 -u root -N -e \
@@ -221,6 +233,137 @@ jobs:
               "$(printf '%s\n' "Failed at: $STAGE" "Mode: $MODE" "Reason: $1" "${2:-}" "" "Upload: SKIPPED - existing Drive snapshots untouched")"
             exit 1
           }
+
+          # ---- helpers for naming + tiered retention ----------------------------
+          # original name: db_snapshot_YYYYMMDD_HHMMSS.sql.gz.enc  (UTC time of the runner)
+          # drive name   : BACKUP_YYYY-MM-DD_HH-MM-SS_PKT__<original name>
+
+          ep() {  # epoch seconds from an original snapshot name
+            date -u -d "${1:12:4}-${1:16:2}-${1:18:2} ${1:21:2}:${1:23:2}:${1:25:2}" +%s
+          }
+
+          pretty() {  # human readable Drive name (Pakistan time) + original name
+            local e
+            e=$(ep "$1")
+            echo "BACKUP_$(TZ=Asia/Karachi date -d "@$e" +%Y-%m-%d_%H-%M-%S)_PKT__$1"
+          }
+
+          inset() { grep -qxF -- "$1" "$ROT/$2" 2>/dev/null; }
+
+          sel_gap() {  # stdin: originals newest first. $1 = min gap seconds, $2 = how many
+            local o e last="" n=0
+            while read -r o; do
+              [ -z "$o" ] && continue
+              e=$(ep "$o")
+              if [ -z "$last" ] || [ $((last - e)) -ge "$1" ]; then
+                echo "$o"; last=$e; n=$((n + 1))
+                [ "$n" -ge "$2" ] && break
+              fi
+            done
+          }
+
+          pick() {  # newest original per day|week|month, newest $2 buckets
+            local o k
+            while read -r o; do
+              [ -z "$o" ] && continue
+              case "$1" in
+                day)   k="${o:12:8}" ;;
+                week)  k=$(date -d "${o:12:4}-${o:16:2}-${o:18:2}" +%G-%V) ;;
+                month) k="${o:12:6}" ;;
+              esac
+              echo "$k $o"
+            done < "$ROT/all.txt" \
+              | awk '{last[$1]=$2} END{for(k in last) print k" "last[k]}' \
+              | sort -r | head -n "$2" | cut -d' ' -f2
+          }
+
+          place() {  # make sure every original in set $2 has a copy inside _old/$1
+            local tier="$1" set="$2" o src
+            while read -r o; do
+              [ -z "$o" ] && continue
+              if awk -F'\t' -v o="$o" -v d="_old/$tier/" '$1==o && index($2,d)==1 {f=1} END{exit !f}' "$ROT/map.tsv"; then
+                continue
+              fi
+              src=$(awk -F'\t' -v o="$o" '$1==o {print (index($2,"_old/")==1 ? "1" : "0") "\t" $2}' "$ROT/map.tsv" \
+                    | sort | head -n 1 | cut -f2)
+              [ -z "$src" ] && continue
+              rclone copyto "$DRIVE_DIR/$src" "$OLD/$tier/$(pretty "$o")" || return 1
+              echo "[snapshot:$MODE] $tier <- $(pretty "$o")"
+            done < "$ROT/$set"
+          }
+
+          rotate() {
+            rm -rf "$ROT"; mkdir -p "$ROT"
+            rclone lsjson "$DRIVE_DIR" -R --files-only --include "*db_snapshot_*" \
+              | jq -r '.[].Path' | sort > "$ROT/paths.txt" || return 1
+
+            # map: original-name <TAB> path
+            local p b
+            while read -r p; do
+              [ -z "$p" ] && continue
+              b="${p##*/}"
+              printf '%s\t%s\n' "${b##*__}" "$p"
+            done < "$ROT/paths.txt" | sort > "$ROT/map.tsv"
+            cut -f1 "$ROT/map.tsv" | sort -u > "$ROT/all.txt"
+
+            local r
+            r=$(cat "$HELPER_DIR/restored_name" 2>/dev/null || echo "")
+            r="${r##*/}"; RESTORED_ORIG="${r##*__}"
+
+            # 1) main folder: newest 10 (+ the one we restored from)
+            tail -n 10 "$ROT/all.txt" > "$ROT/main.set"
+            echo "$RESTORED_ORIG" >> "$ROT/main.set"
+            sort -u "$ROT/main.set" -o "$ROT/main.set"
+
+            # 2) _daily  : every ~5 hours, last 3 files
+            tac "$ROT/all.txt" | sel_gap 18000 3 > "$ROT/daily.set"
+            # 3) _weekly : one per day, last 7 days
+            pick day 7 > "$ROT/weekly.set"
+            # 4) _monthly: one per week, last 4 weeks
+            pick week 4 > "$ROT/monthly.set"
+            # 5) _yearly : one per month, last 12 months
+            pick month 12 > "$ROT/yearly.set"
+
+            # copy into tier folders FIRST (nothing is removed before this succeeds)
+            place _daily   daily.set   || return 1
+            place _weekly  weekly.set  || return 1
+            place _monthly monthly.set || return 1
+            place _yearly  yearly.set  || return 1
+
+            # originals that are safely kept somewhere
+            { awk -F'\t' '$2 !~ /\//{print $1}' "$ROT/map.tsv" | grep -xFf "$ROT/main.set" || true
+              cat "$ROT/daily.set" "$ROT/weekly.set" "$ROT/monthly.set" "$ROT/yearly.set"
+            } | sort -u > "$ROT/covered.set"
+
+            # cleanup: remove duplicates, move the rest to _old/_expired (30 days grace)
+            local o d
+            while read -r p; do
+              [ -z "$p" ] && continue
+              b="${p##*/}"; o="${b##*__}"; d="${p%/*}"
+              [ "$d" = "$p" ] && d="."
+              case "$d" in
+                .)            inset "$o" main.set    && continue ;;
+                _old/_daily)  inset "$o" daily.set   && continue ;;
+                _old/_weekly) inset "$o" weekly.set  && continue ;;
+                _old/_monthly) inset "$o" monthly.set && continue ;;
+                _old/_yearly) inset "$o" yearly.set  && continue ;;
+                _old/_expired) continue ;;
+              esac
+              [ "$o" = "$RESTORED_ORIG" ] && continue
+              if inset "$o" covered.set; then
+                rclone deletefile "$DRIVE_DIR/$p" && echo "removed duplicate: $p"
+              else
+                rclone moveto "$DRIVE_DIR/$p" "$OLD/_expired/$b" \
+                  && { rclone touch "$OLD/_expired/$b" || true; } \
+                  && echo "expired: $b"
+              fi
+            done < "$ROT/paths.txt"
+
+            # really delete only after 30 days in _expired
+            rclone delete "$OLD/_expired" --min-age 30d 2>/dev/null || true
+            return 0
+          }
+          # -----------------------------------------------------------------------
 
           if [ -f license.key ]; then
             LH=$(sha256sum license.key | cut -d' ' -f1)
@@ -235,6 +378,7 @@ jobs:
 
           TS=$(date +"%Y%m%d_%H%M%S")
           NAME="db_snapshot_${TS}.sql.gz.enc"
+          DRIVE_NAME=$(pretty "$NAME")
           RAW="$HELPER_DIR/raw_${TS}.sql.gz"
 
           STAGE="mysqldump"
@@ -288,57 +432,24 @@ jobs:
           fi
 
           STAGE="upload to Google Drive"
-          if ! rclone copyto "$HELPER_DIR/$NAME" "$DRIVE_DIR/$NAME" 2> "$HELPER_DIR/up_err.log"; then
-            fail "rclone upload failed" "File: $NAME ($NEW_SIZE bytes raw)
+          if ! rclone copyto "$HELPER_DIR/$NAME" "$DRIVE_DIR/$DRIVE_NAME" 2> "$HELPER_DIR/up_err.log"; then
+            fail "rclone upload failed" "File: $DRIVE_NAME ($NEW_SIZE bytes raw)
           Error: $(tail -n 3 "$HELPER_DIR/up_err.log" | tr '\n' ' ')"
           fi
           rm -f "$RAW" "$HELPER_DIR/$NAME"
-          echo "[snapshot:$MODE] uploaded $NAME ($NEW_SIZE bytes raw)"
+          echo "[snapshot:$MODE] uploaded $DRIVE_NAME ($NEW_SIZE bytes raw)"
 
           STAGE="rotation"
-          if rclone lsjson "$DRIVE_DIR" --files-only --include "db_snapshot_*" \
-               | jq -r '.[].Name' | sort > "$HELPER_DIR/all_snaps.txt"; then
-
-            KEEP="$HELPER_DIR/keep.txt"; : > "$KEEP"
-
-            # 1) newest 10
-            tail -n 10 "$HELPER_DIR/all_snaps.txt" >> "$KEEP"
-
-            # 2) newest snapshot of each day, last 7 days
-            awk -F_ '{last[$3]=$0} END{for(d in last) print d" "last[d]}' "$HELPER_DIR/all_snaps.txt" \
-              | sort > "$HELPER_DIR/daily.txt"
-            sort -r "$HELPER_DIR/daily.txt" | head -n 7 | cut -d' ' -f2 >> "$KEEP"
-
-            # 3) newest snapshot of each week, last 4 weeks
-            while read -r D F; do
-              echo "$(date -d "${D:0:4}-${D:4:2}-${D:6:2}" +%G-%V) $F"
-            done < "$HELPER_DIR/daily.txt" \
-              | awk '{last[$1]=$2} END{for(w in last) print w" "last[w]}' \
-              | sort -r | head -n 4 | cut -d' ' -f2 >> "$KEEP"
-
-            # 4) never touch the snapshot we restored from
-            cat "$HELPER_DIR/restored_name" 2>/dev/null >> "$KEEP"
-
-            sort -u "$KEEP" -o "$KEEP"
-            grep -vxFf "$KEEP" "$HELPER_DIR/all_snaps.txt" > "$HELPER_DIR/to_archive.txt" || true
-
-            # move to _old instead of deleting
-            while read -r F; do
-              [ -n "$F" ] && rclone moveto "$DRIVE_DIR/$F" "$DRIVE_DIR/_old/$F" && echo "archived: $F"
-            done < "$HELPER_DIR/to_archive.txt"
-
-            # really delete only after 30 days in _old
-            rclone delete "$DRIVE_DIR/_old" --min-age 30d 2>/dev/null || true
-          else
+          if ! rotate; then
             bash "$HELPER_DIR/notify.sh" "DB snapshot uploaded, rotation FAILED" "warning" "default" \
-              "$(printf '%s\n' "Uploaded: $NAME" "Stage: rotation (listing Drive snapshots failed)" "Old snapshots were NOT deleted.")"
+              "$(printf '%s\n' "Uploaded: $DRIVE_NAME" "Stage: rotation (listing/copying Drive snapshots failed)" "Old snapshots were NOT removed.")"
           fi
 
           if [ "$MODE" = "final" ]; then
             PCT_TXT=""
             [ "$OLD_SIZE" -gt 0 ] && PCT_TXT=" = $((NEW_SIZE * 100 / OLD_SIZE))% of restored"
             bash "$HELPER_DIR/notify.sh" "DB Backup Successful" "white_check_mark,database" "default" \
-              "$(printf '%s\n' "Snapshot: $NAME" "Raw size: $NEW_SIZE bytes${PCT_TXT}" "Restored from: $OLD_NAME ($OLD_SIZE bytes)")"
+              "$(printf '%s\n' "Backup: $DRIVE_NAME" "Original name: $NAME" "Raw size: $NEW_SIZE bytes${PCT_TXT}" "Restored from: $OLD_NAME ($OLD_SIZE bytes)")"
           fi
           SHEOF
           chmod +x "$RUNNER_TEMP/snapshot.sh"
@@ -356,18 +467,27 @@ jobs:
           }
 
           if [ "$RESTORE_TARGET" = "list" ] || [ "$RESTORE_TARGET" = "ls" ]; then
-            echo "=== AVAILABLE SNAPSHOTS ==="
-            rclone lsl "$DRIVE_DIR" --include "db_snapshot_*" || true
+            echo "=== AVAILABLE SNAPSHOTS (main + _old tiers) ==="
+            rclone lsl "$DRIVE_DIR" -R --include "*db_snapshot_*" || true
             echo "=== list done; continuing with LATEST ==="
             RESTORE_TARGET="latest"
           fi
 
+          REMOTE_FILE=""
           if [ "$RESTORE_TARGET" = "latest" ] || [ "$RESTORE_TARGET" = "r" ] || [ -z "$RESTORE_TARGET" ]; then
-            FILE=$(rclone lsjson "$DRIVE_DIR" --files-only --include "db_snapshot_*" \
+            REMOTE_FILE=$(rclone lsjson "$DRIVE_DIR" --files-only --include "*db_snapshot_*" \
                    | jq -r 'sort_by(.ModTime) | .[-1].Name // empty')
           else
-            FILE="$RESTORE_TARGET"
+            # accepts: full BACKUP_... name, original db_snapshot_... name, or a path inside _old
+            REMOTE_FILE=$(rclone lsjson "$DRIVE_DIR" -R --files-only --include "*db_snapshot_*" \
+                   | jq -r --arg t "$RESTORE_TARGET" \
+                     '[.[] | select(.Path==$t or .Name==$t or (.Name|endswith("__" + $t)))] | sort_by(.Path|startswith("_old/")) | .[0].Path // empty')
+            if [ -z "$REMOTE_FILE" ]; then
+              FILE="$RESTORE_TARGET"
+              restore_fail "find snapshot" "no snapshot named '$RESTORE_TARGET' on Drive (use 'list' to see names)"
+            fi
           fi
+          FILE=$(basename "$REMOTE_FILE")
 
           if rclone lsf "$DRIVE_DIR" --include "license.key.enc" | grep -q "license.key.enc"; then
             rclone copyto "$DRIVE_DIR/license.key.enc" "$HELPER_DIR/license.key.enc" \
@@ -393,7 +513,7 @@ jobs:
           fi
 
           echo "Restoring snapshot: $FILE"
-          rclone copyto "$DRIVE_DIR/$FILE" "./$FILE"        || restore_fail "download from Drive" "rclone copyto failed"
+          rclone copyto "$DRIVE_DIR/$REMOTE_FILE" "./$FILE"  || restore_fail "download from Drive" "rclone copyto failed"
           python "$HELPER_DIR/crypt.py" dec "./$FILE" "./restored.sql.gz" || restore_fail "decrypt" "wrong BACKUP_SECRET_KEY or corrupt file"
           stat -c %s ./restored.sql.gz > "$HELPER_DIR/restored_size"
           echo "$FILE" > "$HELPER_DIR/restored_name"
@@ -619,7 +739,7 @@ jobs:
         run: |
           PUBLIC_IP=$(curl -s --max-time 10 ifconfig.me || curl -s --max-time 10 api.ipify.org || echo "unknown")
           MESSAGE="Django App Live! (Gunicorn + Local MySQL on runner, snapshots on Drive)
-          Domain: https://khanewalconnect.store
+          Domain: https://shops.hadi88.online
           Runner IP: $PUBLIC_IP"
           curl -s --max-time 15 -d "$MESSAGE" ntfy.sh/hshshehgag || true
 
@@ -655,10 +775,29 @@ jobs:
       - name: Final Snapshot to Google Drive (stop server first)
         if: ${{ always() && env.DB_READY == 'true' && env.STOP_AFTER_MIGRATE != 'true' }}
         run: |
+          # 1) Stop the HTTP server / tunnel (this is the moment the app goes down)
           pkill -f "cloudflared" || true
           pkill -f "gunicorn" || true
           pkill -f "manage.py runserver" || true
           pkill -f "periodic_snapshot" || true
           pkill -f "snapshot.sh" || true
+
+          # 2) Immediately tell the user: app is PAUSED + runner link (tap to open the run)
+          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          curl -s --max-time 20 \
+            -H "Title: APP PAUSED - runner restarting" \
+            -H "Tags: pause_button,warning" \
+            -H "Priority: high" \
+            -H "Click: $RUN_URL" \
+            -d "$(printf '%s\n' \
+              "App PAUSED: HTTP server band ho gaya hai." \
+              "Runner restart hone laga hai, thori der me app wapis live hogi." \
+              "" \
+              "Runner link: $RUN_URL" \
+              "Time: $(date -u +'%Y-%m-%d %H:%M:%S UTC')")" \
+            ntfy.sh/appstat88if > /dev/null || true
+
           sleep 3
+
+          # 3) Final DB snapshot to Drive
           bash "$HELPER_DIR/snapshot.sh" final
