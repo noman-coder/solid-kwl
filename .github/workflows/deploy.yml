@@ -2,9 +2,23 @@ name: Django CI/CD Pipeline
 
 # DB design: MySQL runs ONLY on the GitHub runner (service container).
 # Persistence = encrypted snapshots on Google Drive (rclone, folder "hassan_shops").
-#   start of run : restore latest snapshot -> local MySQL (first ever run: fresh DB)
+#   start of run : restore NEWEST snapshot (main, else _old) -> local MySQL (first ever run: fresh DB)
 #   every 30 min : snapshot -> Drive (main folder)
-#   end of run   : stop server, notify "APP PAUSED", final snapshot -> Drive (main + _old)
+#   end of run   : stop server, notify "APP PAUSED", final snapshot -> Drive
+#
+# Drive layout (every file is named BACKUP_<PKT date-time>__<original name>):
+#   hassan_shops/        newest 15 snapshots (every 30-min snapshot + the final one)
+#   hassan_shops/_old/   newest 15 snapshots, one copy about every 5 hours.
+#                        Older ones are deleted. No _daily/_weekly/... folders anymore
+#                        (legacy files in them are moved into _old once, then trimmed to 15).
+#
+# Safety rules inside snapshot.sh:
+#   - nothing is deleted unless the new snapshot is confirmed uploaded in main
+#   - dump too small (<60% of restored one) -> upload skipped, Drive untouched
+#   - final snapshot waits for a running periodic snapshot instead of killing it
+#
+# Speed: apt only runs when something is missing, cloudflared is installed while
+#   waiting for older runs, newer-run detection polls every 15s (old run hands over faster).
 #
 # ntfy topics come from GitHub Secrets (nothing hard-coded):
 #   NTFY_TOPIC_DB    : snapshot / restore / migration alerts
@@ -13,14 +27,7 @@ name: Django CI/CD Pipeline
 #   (a missing/empty secret just skips that notification)
 #
 # Python packages: installed once into ~/venv and cached (actions/cache).
-#   Next runs restore the venv from cache and skip pip install completely.
 #   Cache key = python version + hash of .ci-requirements.txt (written below).
-#
-# Drive layout (every file is named BACKUP_<PKT date-time>__<original name>):
-#   hassan_shops/        newest 10 snapshots (every 30-min snapshot + the final one)
-#   hassan_shops/_old/   newest 30 snapshots: files rolled out of main + a copy of every
-#                        final (close) snapshot. Anything older than the newest 30 is deleted.
-# No Aiven / cloud MySQL anywhere.
 
 on:
   push:
@@ -131,19 +138,28 @@ jobs:
           path: ~/venv
           key: venv-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('.ci-requirements.txt') }}
 
-      # NOTE: system install + pip install MUST stay BEFORE "Wait for Previous Workflow Runs",
-      # so everything is installed and ready while this run waits for older runs.
+      # NOTE: system install + pip install + cloudflared MUST stay BEFORE
+      # "Wait for Previous Workflow Runs", so everything is ready while this run waits.
       - name: Install Pips & System Tools
         env:
           VENV_CACHE_HIT: ${{ steps.venv-cache.outputs.cache-hit }}
         run: |
-          # ---- system tools (apt) : always needed (mysql client, rclone, libs) ----
-          if ! getent hosts archive.ubuntu.com >/dev/null 2>&1; then
-            echo "nameserver 8.8.8.8" | sudo tee /etc/resolv.conf >/dev/null
-          fi
+          # ---- system tools: apt runs ONLY if something is missing ----
+          need=""
+          if ! command -v mysql >/dev/null 2>&1 || ! command -v mysqldump >/dev/null 2>&1; then need="$need mysql-client"; fi
+          if ! command -v rclone >/dev/null 2>&1; then need="$need rclone"; fi
+          for p in libmysqlclient-dev pkg-config build-essential; do
+            dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"
+          done
 
-          if [ ! -f /etc/apt/sources.list.d/ubuntu.sources ] && [ ! -s /etc/apt/sources.list ]; then
-            sudo tee /etc/apt/sources.list.d/ubuntu.sources > /dev/null <<'EOF'
+          if [ -n "$need" ]; then
+            echo "Missing system packages:$need -> installing"
+            if ! getent hosts archive.ubuntu.com >/dev/null 2>&1; then
+              echo "nameserver 8.8.8.8" | sudo tee /etc/resolv.conf >/dev/null
+            fi
+
+            if [ ! -f /etc/apt/sources.list.d/ubuntu.sources ] && [ ! -s /etc/apt/sources.list ]; then
+              sudo tee /etc/apt/sources.list.d/ubuntu.sources > /dev/null <<'EOF'
           Types: deb
           URIs: http://archive.ubuntu.com/ubuntu
           Suites: noble noble-updates noble-backports
@@ -156,24 +172,22 @@ jobs:
           Components: main restricted universe multiverse
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
           EOF
+            fi
+
+            for i in 1 2 3; do
+              sudo apt-get update -y && break
+              echo "apt-get update failed, retry $i..."
+              sleep 5
+            done
+
+            for i in 1 2 3; do
+              sudo apt-get install -y --fix-missing $need && break
+              echo "apt-get install failed, retry $i..."
+              sleep 10
+            done
+          else
+            echo "All system tools already present -> apt SKIPPED."
           fi
-
-          for i in 1 2 3; do
-            sudo apt-get update -y && break
-            echo "apt-get update failed, retry $i..."
-            sleep 5
-          done
-
-          for i in 1 2 3; do
-            sudo apt-get install -y --fix-missing \
-              mysql-client \
-              rclone \
-              libmysqlclient-dev \
-              pkg-config \
-              build-essential && break
-            echo "apt-get install failed, retry $i..."
-            sleep 10
-          done
 
           if ! command -v rclone >/dev/null 2>&1; then
             curl -fsSL https://rclone.org/install.sh | sudo bash
@@ -204,6 +218,17 @@ jobs:
           path: ~/venv
           key: venv-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('.ci-requirements.txt') }}
 
+      - name: Install Cloudflare Tunnel (cloudflared)
+        run: |
+          if command -v cloudflared >/dev/null 2>&1; then
+            echo "cloudflared already installed."
+          else
+            curl -fsSL --retry 3 --retry-delay 3 --output cloudflared \
+              https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+            chmod +x cloudflared
+            sudo mv cloudflared /usr/local/bin/cloudflared
+          fi
+
       - name: Wait for Previous Workflow Runs to Complete
         env:
           GH_TOKEN: ${{ github.token }}
@@ -216,7 +241,7 @@ jobs:
             TOTAL_PENDING=$(echo "$OLDER_RUNS" | jq 'length')
             if [ "${TOTAL_PENDING:-0}" -gt 0 ]; then
               echo "Older run(s) $OLDER_RUNS still active. Holding (ID: $CURRENT_RUN_ID)..."
-              sleep 10
+              sleep 5
             else
               echo "No older active runs. Proceeding."
               break
@@ -236,8 +261,6 @@ jobs:
               RESTORE_TARGET="${CLIENT_PAYLOAD_FILE:-latest}"
             fi
           elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "Web trigger: waiting 10 seconds buffer..."
-            sleep 10
             if [ -n "$INPUT_VAL" ]; then RESTORE_TARGET="$INPUT_VAL"; fi
           fi
           echo "RESTORE_TARGET=$RESTORE_TARGET" >> "$GITHUB_ENV"
@@ -286,12 +309,17 @@ jobs:
           MODE="${1:-periodic}"
           cd "$GITHUB_WORKSPACE"
           exec 9>"$HELPER_DIR/snapshot.lock"
-          flock 9
+          # wait (max 15 min) for a running snapshot instead of overlapping with it
+          if ! flock -w 900 9; then
+            echo "[snapshot:$MODE] could not get the snapshot lock in 15 min - skipped"
+            exit 1
+          fi
           set -uo pipefail
 
           MIN_PCT=60
-          MAIN_KEEP=10     # newest snapshots kept in the main folder
-          OLD_KEEP=70      # newest snapshots kept in _old
+          MAIN_KEEP=15     # newest snapshots kept in the main folder
+          OLD_KEEP=15      # newest snapshots kept in _old
+          OLD_GAP=17400    # new _old copy only if the last one is 4h50m older (~5 hours)
           STAGE="start"
           OLD="$DRIVE_DIR/_old"
           ROT="$HELPER_DIR/rot"
@@ -326,7 +354,7 @@ jobs:
 
           rotate() {
             rm -rf "$ROT"; mkdir -p "$ROT"
-            local p b o r newest
+            local p b o r newest last_old gap
 
             r=$(cat "$HELPER_DIR/restored_name" 2>/dev/null || echo "")
             r="${r##*/}"; RESTORED_ORIG="${r##*__}"
@@ -350,10 +378,14 @@ jobs:
               fi
             done < "$ROT/old_paths.txt"
 
-            # 2) main folder: newest MAIN_KEEP (+ the one we restored from) stay,
-            #    the rest roll out into _old
+            # 2) main folder: newest MAIN_KEEP (+ the restored one) stay, the rest are DELETED.
+            #    SAFETY: nothing is deleted unless the new snapshot is confirmed in main.
             rclone lsjson "$DRIVE_DIR" --files-only --include "*db_snapshot_*" \
               | jq -r '.[].Name' > "$ROT/main_names.txt" || return 1
+            if ! grep -qxF -- "$DRIVE_NAME" "$ROT/main_names.txt"; then
+              echo "[snapshot:$MODE] new snapshot not found in main after upload -> NO deletions"
+              return 1
+            fi
             while read -r b; do
               [ -z "$b" ] && continue
               printf '%s\t%s\n' "${b##*__}" "$b"
@@ -366,22 +398,25 @@ jobs:
             while IFS=$'\t' read -r o b; do
               [ -z "$o" ] && continue
               inset "$o" main.keep && continue
-              if inset "$o" old_seen.txt; then
-                rclone deletefile "$DRIVE_DIR/$b" && echo "[snapshot:$MODE] removed (already in _old): $b"
-              else
-                rclone moveto "$DRIVE_DIR/$b" "$OLD/$b" \
-                  && echo "$o" >> "$ROT/old_seen.txt" \
-                  && echo "[snapshot:$MODE] main -> _old: $b"
-              fi
+              rclone deletefile "$DRIVE_DIR/$b" \
+                && echo "[snapshot:$MODE] removed from main (older than newest $MAIN_KEEP): $b"
             done < "$ROT/main.tsv"
 
-            # 3) final (close) snapshot: also keep a copy in _old
-            if [ "$MODE" = "final" ] && [ -n "$newest" ]; then
+            # 3) _old: ONE copy of the newest snapshot about every 5 hours
+            if [ -n "$newest" ]; then
               o="${newest##*__}"
-              if ! inset "$o" old_seen.txt; then
+              last_old=$(sort -r "$ROT/old_seen.txt" | head -n 1)
+              if [ -z "$last_old" ]; then
+                gap=$((OLD_GAP + 1))
+              else
+                gap=$(( $(ep "$o") - $(ep "$last_old") ))
+              fi
+              if [ "$gap" -ge "$OLD_GAP" ] && ! inset "$o" old_seen.txt; then
                 rclone copyto "$DRIVE_DIR/$newest" "$OLD/$newest" \
                   && echo "$o" >> "$ROT/old_seen.txt" \
-                  && echo "[snapshot:$MODE] final copy -> _old: $newest"
+                  && echo "[snapshot:$MODE] 5h copy -> _old: $newest"
+              else
+                echo "[snapshot:$MODE] _old: last copy is only $((gap/60)) min old, skipped"
               fi
             fi
 
@@ -488,7 +523,7 @@ jobs:
             PCT_TXT=""
             [ "$OLD_SIZE" -gt 0 ] && PCT_TXT=" = $((NEW_SIZE * 100 / OLD_SIZE))% of restored"
             bash "$HELPER_DIR/notify.sh" "DB Backup Successful" "white_check_mark,database" "default" \
-              "$(printf '%s\n' "Backup: $DRIVE_NAME" "Original name: $NAME" "Raw size: $NEW_SIZE bytes${PCT_TXT}" "Restored from: $OLD_NAME ($OLD_SIZE bytes)" "Saved in: main + _old")"
+              "$(printf '%s\n' "Backup: $DRIVE_NAME" "Original name: $NAME" "Raw size: $NEW_SIZE bytes${PCT_TXT}" "Restored from: $OLD_NAME ($OLD_SIZE bytes)" "Saved in: main (+ _old if 5h passed)")"
           fi
           SHEOF
           chmod +x "$RUNNER_TEMP/snapshot.sh"
@@ -512,21 +547,25 @@ jobs:
             RESTORE_TARGET="latest"
           fi
 
+          # one listing of everything (main + _old + any legacy sub-folder)
+          rclone lsjson "$DRIVE_DIR" -R --files-only --include "*db_snapshot_*" > "$HELPER_DIR/all_snaps.json" \
+            || restore_fail "list Drive snapshots" "rclone lsjson failed (Drive/rclone problem) - nothing touched"
+
           REMOTE_FILE=""
           if [ "$RESTORE_TARGET" = "latest" ] || [ "$RESTORE_TARGET" = "r" ] || [ -z "$RESTORE_TARGET" ]; then
-            REMOTE_FILE=$(rclone lsjson "$DRIVE_DIR" --files-only --include "*db_snapshot_*" \
-                   | jq -r 'sort_by(.ModTime) | .[-1].Name // empty')
+            # newest by the timestamp inside the file name (safe even if Drive mod-times change)
+            REMOTE_FILE=$(jq -r '[.[] | . + {orig: (.Name | split("__") | last)}] | sort_by(.orig) | last.Path // empty' "$HELPER_DIR/all_snaps.json")
           else
             # accepts: full BACKUP_... name, original db_snapshot_... name, or a path inside _old
-            REMOTE_FILE=$(rclone lsjson "$DRIVE_DIR" -R --files-only --include "*db_snapshot_*" \
-                   | jq -r --arg t "$RESTORE_TARGET" \
-                     '[.[] | select(.Path==$t or .Name==$t or (.Name|endswith("__" + $t)))] | sort_by(.Path|startswith("_old/")) | .[0].Path // empty')
+            REMOTE_FILE=$(jq -r --arg t "$RESTORE_TARGET" \
+                     '[.[] | select(.Path==$t or .Name==$t or (.Name|endswith("__" + $t)))] | sort_by(.Path|startswith("_old/")) | .[0].Path // empty' "$HELPER_DIR/all_snaps.json")
             if [ -z "$REMOTE_FILE" ]; then
               FILE="$RESTORE_TARGET"
               restore_fail "find snapshot" "no snapshot named '$RESTORE_TARGET' on Drive (use 'list' to see names)"
             fi
           fi
-          FILE=$(basename "$REMOTE_FILE")
+          FILE=""
+          [ -n "$REMOTE_FILE" ] && FILE=$(basename "$REMOTE_FILE")
 
           if rclone lsf "$DRIVE_DIR" --include "license.key.enc" | grep -q "license.key.enc"; then
             rclone copyto "$DRIVE_DIR/license.key.enc" "$HELPER_DIR/license.key.enc" \
@@ -543,7 +582,7 @@ jobs:
           $MYSQL -e "CREATE DATABASE IF NOT EXISTS local_django_db CHARACTER SET utf8mb4;"
 
           if [ -z "$FILE" ]; then
-            echo "No snapshot on Drive -> FIRST RUN, starting with a fresh empty database."
+            echo "No snapshot anywhere on Drive -> FIRST RUN, starting with a fresh empty database."
             echo "0" > "$HELPER_DIR/restored_size"
             echo "none (first run)" > "$HELPER_DIR/restored_name"
             : > "$HELPER_DIR/rows_restored.tsv"
@@ -551,7 +590,7 @@ jobs:
             exit 0
           fi
 
-          echo "Restoring snapshot: $FILE"
+          echo "Restoring snapshot: $REMOTE_FILE"
           rclone copyto "$DRIVE_DIR/$REMOTE_FILE" "./$FILE"  || restore_fail "download from Drive" "rclone copyto failed"
           python "$HELPER_DIR/crypt.py" dec "./$FILE" "./restored.sql.gz" || restore_fail "decrypt" "wrong BACKUP_SECRET_KEY or corrupt file"
           stat -c %s ./restored.sql.gz > "$HELPER_DIR/restored_size"
@@ -708,22 +747,14 @@ jobs:
           mkdir -p static
           python manage.py collectstatic --noinput --clear
 
-      - name: Install Cloudflare Tunnel (cloudflared)
-        if: env.STOP_AFTER_MIGRATE != 'true'
-        run: |
-          curl -fsSL --retry 3 --retry-delay 3 --output cloudflared \
-            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-          chmod +x cloudflared
-          sudo mv cloudflared /usr/local/bin/cloudflared
-
       - name: Check and Kill Existing Local Processes
         if: env.STOP_AFTER_MIGRATE != 'true'
         run: |
           pkill -f "gunicorn" || true
           pkill -f "manage.py runserver" || true
           pkill -f "cloudflared" || true
-          pkill -f "periodic_snapshot" || true
-          sleep 2
+          pkill -f "PERIODIC_SNAPSHOT_LOOP" || true
+          sleep 1
 
       - name: Start Gunicorn, Health Check & Auto-Restarting Cloudflare Tunnel
         if: env.STOP_AFTER_MIGRATE != 'true'
@@ -741,14 +772,14 @@ jobs:
 
           echo "Waiting for local Gunicorn health check on 127.0.0.1:8000..."
           READY=0
-          for attempt in $(seq 1 30); do
+          for attempt in $(seq 1 60); do
             CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/ || echo "000")
             if [ "$CODE" != "000" ]; then
               echo "Local server responded with HTTP $CODE on attempt $attempt."
               READY=1
               break
             fi
-            sleep 1
+            sleep 0.5
           done
 
           if [ "$READY" -ne 1 ]; then
@@ -767,14 +798,17 @@ jobs:
             done
           ' > /dev/null 2>&1 < /dev/null &
 
+          # marker PERIODIC_SNAPSHOT_LOOP lets the final step stop ONLY this loop
+          # (a snapshot that is already running is NOT killed; the final one waits for it)
           setsid nohup bash -c '
+            # PERIODIC_SNAPSHOT_LOOP
             while true; do
               sleep 1800
               bash "$HELPER_DIR/snapshot.sh" periodic
             done
           ' >> periodic_snapshot.log 2>&1 < /dev/null &
 
-          sleep 4
+          sleep 2
           echo "=== GUNICORN & AUTO-RESTARTING CLOUDFLARE TUNNEL LIVE ==="
 
       - name: Get Public IP & Send Notification to ntfy
@@ -799,35 +833,43 @@ jobs:
           REPO="${{ github.repository }}"
           BRANCH="${{ github.ref_name }}"
 
-          # 295 iterations x ~60s = about 5 hours. Job timeout is 345 min, so
-          # there is still room for the final snapshot before GitHub's 6h hard limit.
-          for i in $(seq 1 295); do
-            sleep 60
+          # Runs about 295 minutes. Job timeout is 345 min, so there is still room
+          # for the final snapshot before GitHub's 6h hard limit.
+          # Newer-run check every 15s (fast hand-over), logs printed once a minute.
+          END=$(( $(date +%s) + 295*60 ))
+          n=0
+          while [ "$(date +%s)" -lt "$END" ]; do
+            sleep 15
+            n=$((n+1))
             LATEST_RUN_ID=$(gh api "repos/$REPO/actions/runs?branch=$BRANCH&per_page=1" --jq '.workflow_runs[0].id' 2>/dev/null || echo "$CURRENT_RUN_ID")
             if [ -n "$LATEST_RUN_ID" ] && [ "$LATEST_RUN_ID" -gt "$CURRENT_RUN_ID" ]; then
               echo "Newer run ($LATEST_RUN_ID) detected. Ending log stream -> final snapshot."
               exit 0
             fi
 
-            echo "------------------------------------------"
-            echo "TIMESTAMP: $(date -u +'%Y-%m-%d %H:%M:%S UTC') (minute $i of 295)"
-            echo "--- GUNICORN LOGS (TAIL) ---"
-            tail -n 30 gunicorn.log || echo "No Gunicorn logs yet."
-            echo "--- CLOUDFLARED TUNNEL LOGS (TAIL) ---"
-            tail -n 15 tunnel.log || echo "No Tunnel logs yet."
-            echo "--- RECENT EXCEPTIONS / ERRORS ---"
-            grep -i -C 2 "error\|exception\|traceback" gunicorn.log | tail -n 30 || echo "No errors detected."
-          done || true
+            if [ $((n % 4)) -eq 0 ]; then
+              echo "------------------------------------------"
+              echo "TIMESTAMP: $(date -u +'%Y-%m-%d %H:%M:%S UTC') (minute $((n/4)) of 295)"
+              echo "--- GUNICORN LOGS (TAIL) ---"
+              tail -n 30 gunicorn.log || echo "No Gunicorn logs yet."
+              echo "--- CLOUDFLARED TUNNEL LOGS (TAIL) ---"
+              tail -n 15 tunnel.log || echo "No Tunnel logs yet."
+              echo "--- RECENT EXCEPTIONS / ERRORS ---"
+              grep -i -C 2 "error\|exception\|traceback" gunicorn.log | tail -n 30 || echo "No errors detected."
+            fi
+          done
+          exit 0
 
       - name: Final Snapshot to Google Drive (stop server first)
         if: ${{ always() && env.DB_READY == 'true' && env.STOP_AFTER_MIGRATE != 'true' }}
         run: |
-          # 1) Stop the HTTP server / tunnel (this is the moment the app goes down)
+          # 1) Stop the HTTP server / tunnel (this is the moment the app goes down).
+          #    Only the periodic LOOP is stopped; a snapshot already running is allowed
+          #    to finish (the final snapshot waits for its lock) so nothing is cut in half.
           pkill -f "cloudflared" || true
           pkill -f "gunicorn" || true
           pkill -f "manage.py runserver" || true
-          pkill -f "periodic_snapshot" || true
-          pkill -f "snapshot.sh" || true
+          pkill -f "PERIODIC_SNAPSHOT_LOOP" || true
 
           # 2) Immediately tell the user: app is PAUSED + runner link (tap to open the run)
           if [ -n "${NTFY_TOPIC_PAUSE:-}" ]; then
@@ -848,7 +890,5 @@ jobs:
             echo "NTFY_TOPIC_PAUSE secret not set - APP PAUSED notification skipped."
           fi
 
-          sleep 3
-
-          # 3) Final DB snapshot to Drive (main + _old)
+          # 3) Final DB snapshot to Drive (main + _old copy if 5h passed)
           bash "$HELPER_DIR/snapshot.sh" final
