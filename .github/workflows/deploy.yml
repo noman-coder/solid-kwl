@@ -1,19 +1,5 @@
 name: Django CI/CD Pipeline
 
-# DB design: MySQL runs ONLY on the GitHub runner (service container).
-# Persistence = encrypted snapshots on Google Drive (rclone, folder "hassan_shops").
-#   start of run : restore latest snapshot -> local MySQL (first ever run: fresh DB)
-#   every 30 min : snapshot -> Drive
-#   end of run   : stop server, notify "APP PAUSED", final snapshot -> Drive, tiered retention
-#
-# Drive layout (every file is named BACKUP_<PKT date-time>__<original name>):
-#   hassan_shops/            newest 10 snapshots
-#   hassan_shops/_old/_daily/    every ~5 hours, last 3 files
-#   hassan_shops/_old/_weekly/   one per day,   last 7 days
-#   hassan_shops/_old/_monthly/  one per week,  last 4 weeks
-#   hassan_shops/_old/_yearly/   one per month, last 12 months
-#   hassan_shops/_old/_expired/  anything no longer needed, deleted after 30 days
-# No Aiven / cloud MySQL anywhere.
 
 on:
   push:
@@ -73,6 +59,9 @@ jobs:
       FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
       LICENSE_MACHINE_SEED: ${{ secrets.LICENSE_MACHINE_SEED }}
       LICENSE_KEY: ${{ secrets.LICENSE_KEY }}
+      NTFY_TOPIC_DB: ${{ secrets.NTFY_TOPIC_DB }}
+      NTFY_TOPIC_LIVE: ${{ secrets.NTFY_TOPIC_LIVE }}
+      NTFY_TOPIC_PAUSE: ${{ secrets.NTFY_TOPIC_PAUSE }}
       PYTHONUNBUFFERED: "1"
       RUNNING_IN_TERMUX: "false"
 
@@ -81,15 +70,53 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Python
+        id: py
         uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-          cache: 'pip'
 
-      # NOTE: pip/system install MUST stay BEFORE "Wait for Previous Workflow Runs",
+      # ---- Python packages: install ONCE, then reuse from cache ---------------
+      # To add/remove a package: edit the list below. The cache key changes
+      # automatically (hash of this file) and the venv is rebuilt one time.
+      - name: Write pip requirements list
+        run: |
+          cat > "$GITHUB_WORKSPACE/.ci-requirements.txt" <<'REQEOF'
+          mysqlclient
+          gunicorn
+          django-import-export>=3.3.0
+          django>=5.2,<5.3
+          django-dbbackup
+          django-axes
+          reportlab
+          openpyxl
+          pillow
+          python-barcode
+          qrcode
+          cryptography
+          python-dotenv
+          requests
+          django-pwa
+          whitenoise
+          django-cloudinary-storage
+          rembg
+          numpy
+          google-auth
+          REQEOF
+
+      - name: Restore Python venv from cache
+        id: venv-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('.ci-requirements.txt') }}
+
+      # NOTE: system install + pip install MUST stay BEFORE "Wait for Previous Workflow Runs",
       # so everything is installed and ready while this run waits for older runs.
       - name: Install Pips & System Tools
+        env:
+          VENV_CACHE_HIT: ${{ steps.venv-cache.outputs.cache-hit }}
         run: |
+          # ---- system tools (apt) : always needed (mysql client, rclone, libs) ----
           if ! getent hosts archive.ubuntu.com >/dev/null 2>&1; then
             echo "nameserver 8.8.8.8" | sudo tee /etc/resolv.conf >/dev/null
           fi
@@ -131,11 +158,30 @@ jobs:
             curl -fsSL https://rclone.org/install.sh | sudo bash
           fi
 
-          python -m pip install --upgrade pip
-          pip install mysqlclient gunicorn "django-import-export>=3.3.0" "django>=5.2,<5.3" \
-            django-dbbackup django-axes reportlab openpyxl pillow python-barcode qrcode \
-            cryptography python-dotenv requests django-pwa whitenoise \
-            django-cloudinary-storage rembg numpy google-auth
+          # ---- python packages : skip completely when the cached venv is healthy ----
+          VENV="$HOME/venv"
+          if [ "$VENV_CACHE_HIT" = "true" ] && "$VENV/bin/python" -c "import django, MySQLdb, gunicorn, cryptography" 2>/dev/null; then
+            echo "Python venv restored from cache and verified -> pip install SKIPPED."
+            echo "VENV_NEEDS_SAVE=false" >> "$GITHUB_ENV"
+          else
+            echo "No usable cached venv -> building it now (one time)."
+            rm -rf "$VENV"
+            python -m venv "$VENV"
+            "$VENV/bin/python" -m pip install --upgrade pip
+            "$VENV/bin/pip" install -r "$GITHUB_WORKSPACE/.ci-requirements.txt"
+            echo "VENV_NEEDS_SAVE=true" >> "$GITHUB_ENV"
+          fi
+
+          # make the venv the default python/pip/gunicorn for all following steps
+          echo "$VENV/bin" >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=$VENV" >> "$GITHUB_ENV"
+
+      - name: Save Python venv to cache (right after install)
+        if: ${{ env.VENV_NEEDS_SAVE == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('.ci-requirements.txt') }}
 
       - name: Wait for Previous Workflow Runs to Complete
         env:
@@ -201,11 +247,16 @@ jobs:
 
           cat > "$RUNNER_TEMP/notify.sh" <<'NEOF'
           #!/usr/bin/env bash
+          # DB alerts -> topic from secret NTFY_TOPIC_DB (skipped if not set)
           TITLE="${1:-DB alert}"; TAGS="${2:-database}"; PRIO="${3:-default}"; MSG="${4:-}"
+          if [ -z "${NTFY_TOPIC_DB:-}" ]; then
+            echo "[notify] NTFY_TOPIC_DB secret not set - notification skipped: $TITLE"
+            exit 0
+          fi
           RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}"
           curl -s --max-time 20 -H "Title: $TITLE" -H "Tags: $TAGS" -H "Priority: $PRIO" \
             -d "$(printf '%s\n' "$MSG" "" "Run: $RUN_URL" "Time: $(date -u +'%Y-%m-%d %H:%M:%S UTC')")" \
-            ntfy.sh/kwlcnctstore > /dev/null || true
+            "ntfy.sh/${NTFY_TOPIC_DB}" > /dev/null || true
           NEOF
           chmod +x "$RUNNER_TEMP/notify.sh"
 
@@ -632,7 +683,11 @@ jobs:
         if: ${{ github.event_name == 'repository_dispatch' && github.event.action == 'migrate_now' }}
         run: |
           bash "$HELPER_DIR/snapshot.sh" final || true
-          curl -d "Forced migration done on local DB and snapshot saved." ntfy.sh/hshshehgag
+          if [ -n "${NTFY_TOPIC_LIVE:-}" ]; then
+            curl -s --max-time 15 -d "Forced migration done on local DB and snapshot saved." "ntfy.sh/${NTFY_TOPIC_LIVE}" > /dev/null || true
+          else
+            echo "NTFY_TOPIC_LIVE secret not set - notification skipped."
+          fi
           echo "STOP_AFTER_MIGRATE=true" >> "$GITHUB_ENV"
 
       - name: Process & Place PWA Icons from Project Root
@@ -741,7 +796,11 @@ jobs:
           MESSAGE="Django App Live! (Gunicorn + Local MySQL on runner, snapshots on Drive)
           Domain: https://shops.hadi88.online
           Runner IP: $PUBLIC_IP"
-          curl -s --max-time 15 -d "$MESSAGE" ntfy.sh/hshshehgag || true
+          if [ -n "${NTFY_TOPIC_LIVE:-}" ]; then
+            curl -s --max-time 15 -d "$MESSAGE" "ntfy.sh/${NTFY_TOPIC_LIVE}" > /dev/null || true
+          else
+            echo "NTFY_TOPIC_LIVE secret not set - notification skipped."
+          fi
 
       - name: Realtime HTTP Access Logs & Error Stream (about 5 hours)
         if: env.STOP_AFTER_MIGRATE != 'true'
@@ -783,19 +842,23 @@ jobs:
           pkill -f "snapshot.sh" || true
 
           # 2) Immediately tell the user: app is PAUSED + runner link (tap to open the run)
-          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          curl -s --max-time 20 \
-            -H "Title: APP PAUSED - runner restarting" \
-            -H "Tags: pause_button,warning" \
-            -H "Priority: high" \
-            -H "Click: $RUN_URL" \
-            -d "$(printf '%s\n' \
-              "App PAUSED: HTTP server band ho gaya hai." \
-              "Runner restart hone laga hai, thori der me app wapis live hogi." \
-              "" \
-              "Runner link: $RUN_URL" \
-              "Time: $(date -u +'%Y-%m-%d %H:%M:%S UTC')")" \
-            ntfy.sh/appstat88if > /dev/null || true
+          if [ -n "${NTFY_TOPIC_PAUSE:-}" ]; then
+            RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            curl -s --max-time 20 \
+              -H "Title: APP PAUSED - runner restarting" \
+              -H "Tags: pause_button,warning" \
+              -H "Priority: high" \
+              -H "Click: $RUN_URL" \
+              -d "$(printf '%s\n' \
+                "App PAUSED: HTTP server band ho gaya hai." \
+                "Runner restart hone laga hai, thori der me app wapis live hogi." \
+                "" \
+                "Runner link: $RUN_URL" \
+                "Time: $(date -u +'%Y-%m-%d %H:%M:%S UTC')")" \
+              "ntfy.sh/${NTFY_TOPIC_PAUSE}" > /dev/null || true
+          else
+            echo "NTFY_TOPIC_PAUSE secret not set - APP PAUSED notification skipped."
+          fi
 
           sleep 3
 
