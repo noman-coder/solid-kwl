@@ -14,23 +14,23 @@ import 'utils.dart' show kAppName;
 import 'widgets/crash_view.dart';
 
 Future<void> main() async {
-  // Crash safety: koi bhi ghair-mutawaqqa galti app ko band na kare (log hoti hai, app chalti rehti hai)
+  // Crash safety: no unexpected error should close the app (it is logged and the app keeps running)
   runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
-    HttpOverrides.global = DnsFallbackOverrides(); // ISP DNS kharab ho to DoH se chale
-    await DnsFallbackOverrides.start(); // local HTTPS tunnel (DoH ke liye)
+    HttpOverrides.global = DnsFallbackOverrides(); // falls back to DoH when the ISP DNS is broken
+    await DnsFallbackOverrides.start(); // local HTTPS tunnel (for DoH)
     FlutterError.onError = (details) {
       FlutterError.presentError(details);
       debugPrint('FlutterError: ${details.exceptionAsString()}');
     };
     PlatformDispatcher.instance.onError = (error, stack) {
       debugPrint('Uncaught: $error');
-      return true; // sambhal liya - app band nahi hogi
+      return true; // handled - the app will not close
     };
     ErrorWidget.builder = (details) => kDebugMode ? ErrorWidget(details.exception) : const CrashView();
-    unawaited(Push.init()); // Firebase + notification channels (config na ho to khamoshi se band)
+    unawaited(Push.init()); // Firebase + notification channels (silently skipped if not configured)
     final state = AppState();
-    unawaited(state.init()); // token / save kiya hua customer padhna (splash tab tak dikhta hai)
+    unawaited(state.init()); // read the token / saved customer (the splash is shown until then)
     runApp(CustomerApp(state: state));
   }, (error, stack) => debugPrint('Zone error: $error'));
 }
@@ -47,7 +47,7 @@ class CustomerApp extends StatelessWidget {
         title: kAppName,
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
-        // Phone ka text size bohat bara ho tab bhi layout na toote (1.3 se zyada nahi barhta)
+        // Keep the layout intact even with a very large phone text size (never scales above 1.3)
         builder: (context, child) => MediaQuery.withClampedTextScaling(
           minScaleFactor: 0.9,
           maxScaleFactor: 1.3,
@@ -59,7 +59,7 @@ class CustomerApp extends StatelessWidget {
   }
 }
 
-/// Phone se token padhne tak splash, phir shell (guest ho ya login, shell hi khulta hai).
+/// Splash until the token is read from the phone, then the shell (the shell opens for guests and logged-in customers alike).
 class _Gate extends StatelessWidget {
   const _Gate();
 

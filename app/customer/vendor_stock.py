@@ -1,13 +1,13 @@
-"""Vendor ka stock add / minus (Vendor app Phase V10) - API ki SHARED logic.
+"""Vendor stock add / minus (Vendor app Phase V10) - SHARED API logic.
 
-Naya business logic nahi: stock add `_add_stock` (Inventory + StockBatch, margin rule wahi) se, aur stock minus
-usi FIFO tareeqe se jis se bikri batch use karti hai (purane batch pehle). Har kamyab tabdeeli ka record
-`VendorStockLog` mein (kitna tha -> kitna hua, wajah).
+No new business logic: stock is added via `_add_stock` (Inventory + StockBatch, same margin rule) and removed
+in the same FIFO way sales consume batches (oldest first). Every successful change is recorded in
+`VendorStockLog` (before -> after, reason).
 
-Usool:
-  - Negative stock nahi ban sakta; jo stock pending orders ke liye `reserved` hai woh bhi minus nahi hota.
-  - Sab kuch transaction.atomic + select_for_update (double tap / do phone par ek hi chale).
-  - `request_key` wahi dobara aaye (net toot kar retry) to doosri dafa stock nahi badalta.
+Rules:
+  - Stock cannot go negative; stock `reserved` for pending orders cannot be removed either.
+  - Everything uses transaction.atomic + select_for_update (double tap / two phones apply once).
+  - If the same `request_key` arrives again (retry after network loss), stock is not changed twice.
 """
 import logging
 from decimal import Decimal, InvalidOperation
@@ -41,7 +41,7 @@ def _num(v):
 
 
 def parse_qty(raw):
-    """Quantity string/number -> Decimal (0.001 .. 1,000,000) ya None."""
+    """Quantity string/number -> Decimal (0.001 .. 1,000,000) or None."""
     if raw is None or isinstance(raw, bool):
         return None
     try:
@@ -55,11 +55,11 @@ def parse_qty(raw):
 
 def adjust_stock(profile, product_id, mode, qty_raw, reason='other', note='', request_key='', warehouse=None,
                  source='app'):
-    """Ek product ka stock add/minus.
+    """Add/minus stock of one product.
 
     Return: (status, data)
       ('ok', {'before', 'after', 'qty', 'kind', 'log_id'})
-      ('same', {...})   -> yahi request_key pehle lag chuki hai, dobara nahi lagi
+      ('same', {...})   -> this request_key was already applied, not applied again
       ('error', {'error': msg, 'code': code})
     """
     vendor = profile.vendor
@@ -79,7 +79,7 @@ def adjust_stock(profile, product_id, mode, qty_raw, reason='other', note='', re
     try:
         with transaction.atomic():
             product = Product.objects.select_for_update().filter(pk=product_id, vendor=vendor).first()
-            if product is None:                      # doosre vendor ka / maujood nahi: ek hi jawab (leak nahi)
+            if product is None:                      # another vendor's / missing: same reply (no leak)
                 return 'error', {'error': 'Ye product nahi mila.', 'code': 'not_found'}
             if product.approval_status != 'approved':
                 return 'error', {'error': 'Sirf approved product ka stock badal sakte hain.', 'code': 'not_approved'}
@@ -111,7 +111,7 @@ def adjust_stock(profile, product_id, mode, qty_raw, reason='other', note='', re
 
             after_inv = Inventory.objects.filter(product=product, warehouse=warehouse).first()
             after = float(after_inv.stock) if after_inv else 0.0
-            if after < -1e-9:                         # hifazat: kabhi nahi hona chahiye
+            if after < -1e-9:                         # safety: should never happen
                 raise ValidationError('Stock negative nahi ho sakta.')
             log = VendorStockLog.objects.create(
                 product=product, profile=profile, kind=mode, qty=q, before=before, after=after,
@@ -129,8 +129,8 @@ def adjust_stock(profile, product_id, mode, qty_raw, reason='other', note='', re
 
 
 def _consume_fifo(product, warehouse, qty):
-    """Purane batch pehle (bikri jaisa). Batch records kam hon to jitna hai utna hi lete hain
-    (Inventory ka negative check alag se hai)."""
+    """Oldest batches first (like sales). If batch records are short, take what exists
+    (Inventory has its own negative check)."""
     left = qty
     batches = (StockBatch.objects.select_for_update()
                .filter(product=product, warehouse=warehouse, remaining_qty__gt=0).order_by('id'))
@@ -143,7 +143,7 @@ def _consume_fifo(product, warehouse, qty):
 
 
 def log_quick_update_add(profile, product, qty, before, after, request_key=''):
-    """Quick update ke 'naya stock' ka record (sirf history; stock pehle hi lag chuka hota hai). Kabhi exception nahi."""
+    """Record of a quick update's new stock (history only; stock is already applied). Never raises."""
     try:
         VendorStockLog.objects.create(product=product, profile=profile, kind='add', qty=float(qty),
                                       before=float(before), after=float(after), reason='purchase',

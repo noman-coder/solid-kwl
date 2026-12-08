@@ -1,30 +1,30 @@
 """
-Customer Android app ki JSON API - Phase C13: Coupons + Offers.
+JSON API for the Customer Android app - Phase C13: Coupons + Offers.
 
-Endpoints (sab `api/customer/...`):
-    GET coupons/   ?tab=available|used|expired &page= &for_cart=1      LOGIN zaroori (guest ko 401 code=auth)
-                   available : abhi chalne wale coupons (min order, expiry, shart). for_cart=1 par har coupon par
-                               "is cart par lagta hai ya nahi + wajah + bachat" (checkout ka coupon picker isi se).
-                   used      : is customer ke apne istemal kiye coupons (kis order par, kitni bachat).
-                   expired   : haal hi mein khatam (60 din) ya poora istemal ho chuke coupons (dikhane ke liye, lagte nahi).
-    GET offers/    ?store=&area=&page=                                 guest bhi dekh sakta hai
-                   chal rahe offers ke products (offer % + qeemat + khatam hone mein kitni der), store wise filter.
+Endpoints (all under `api/customer/...`):
+    GET coupons/   ?tab=available|used|expired &page= &for_cart=1      LOGIN required (guests get 401 code=auth)
+                   available : currently valid coupons (min order, expiry, terms). With for_cart=1 every coupon gets
+                               "applies to this cart or not + reason + saving" (the checkout coupon picker uses this).
+                   used      : this customer's own redeemed coupons (which order, how much saved).
+                   expired   : recently expired (60 days) or fully used coupons (shown for reference, cannot be applied).
+    GET offers/    ?store=&area=&page=                                 guests can view too
+                   products with running offers (offer % + price + time left), filterable by store.
 
-Logic naya nahi likha, maujooda hi reuse hai:
-    coupons.available_for_customer / evaluate : coupon ke qaide (aur checkout / order place wahi chalate hain)
-    offers.live_offers_qs / overlay           : chal rahe offers aur qeemat par offer (do discount jama nahi, bara wala)
-    views_customer_products._card             : product card (qeemat, stock, `can_add`)
-    views_customer_checkout._compute          : cart ka subtotal / delivery (for_cart ke liye)
+No new logic was written; existing logic is reused:
+    coupons.available_for_customer / evaluate : the coupon rules (checkout / order place use the same ones)
+    offers.live_offers_qs / overlay           : running offers and the offer price (discounts do not stack, the larger wins)
+    views_customer_products._card             : product card (price, stock, `can_add`)
+    views_customer_checkout._compute          : cart subtotal / delivery (for for_cart)
 
 Rules:
-- Coupons sirf login customer ke liye; "used" mein sirf apna record (CouponRedemption.customer = is customer).
-- Sirf approved store ke vendor coupons dikhte hain (store hat jaye to uska coupon bhi nahi). Shop wale coupons hamesha.
-- Coupon ki `evaluate` wale qaide hi `usable` batate hain, is liye picker aur checkout ka natija kabhi alag nahi hota.
-- Cancelled order ka coupon wapis mil jata hai (engine ki `live_redemptions` jaisa): used list mein `cancelled=true`.
-- Offers: sirf live (chalu + waqt ke andar + product approved/active) aur approved store ke, us area ke jahan store deliver
-  kare. Khatam stock `can_add=false`. Khatam hone ka waqt `ends_in_seconds` (server ke hisab se, phone ki ghari par nahi).
-- Qeemat wahi jo web / product page par (offer overlay ke baad).
-- Koi migration nahi.
+- Coupons are for logged-in customers only; "used" shows only their own records (CouponRedemption.customer = this customer).
+- Only vendor coupons from approved stores are shown (if the store is removed, so is its coupon). Shop coupons always show.
+- `usable` comes from the same rules as the coupon `evaluate`, so the picker and checkout never disagree.
+- A cancelled order's coupon is given back (like the engine's `live_redemptions`): `cancelled=true` in the used list.
+- Offers: live only (active + within time + product approved/active) and from approved stores that deliver to that area.
+  Out-of-stock items get `can_add=false`. The end time is `ends_in_seconds` (by server time, not the phone clock).
+- Price is the same as on web / the product page (after the offer overlay).
+- No migration.
 """
 import logging
 from datetime import timedelta
@@ -47,15 +47,15 @@ logger = logging.getLogger(__name__)
 TABS = ('available', 'used', 'expired')
 COUPON_PAGE_SIZE = 20
 OFFER_PAGE_SIZE = 24
-OFFER_POOL = 400                  # itne live offers se zyada Python mein nahi dekhte
-EXPIRED_DAYS = 60                 # itne din purane expired coupons tak dikhate hain
+OFFER_POOL = 400                  # we never look at more live offers than this in Python
+EXPIRED_DAYS = 60                 # expired coupons are shown up to this many days old
 EXPIRED_POOL = 100
 
 
 # ---------------------------------------------------------------- coupon helpers
 
 def _store_ok(c):
-    """Vendor coupon ho to us ka store approved hona chahiye. Shop wala coupon hamesha theek."""
+    """A vendor coupon needs its store to be approved. A shop coupon is always fine."""
     if not c.vendor_id:
         return True
     vp = getattr(c.vendor, 'portal_profile', None)
@@ -63,22 +63,22 @@ def _store_ok(c):
 
 
 def _terms(c):
-    """Coupon ki shartein Roman Urdu mein, chhoti chhoti lines."""
+    """The coupon's terms in English, as short lines."""
     out = []
     if c.min_order and c.min_order > 0:
-        out.append(f'Kam az kam Rs. {c.min_order:,.0f} ka order')
+        out.append(f'Minimum order of Rs. {c.min_order:,.0f}')
     if c.discount_type == Coupon.TYPE_PERCENT and c.max_discount:
-        out.append(f'Zyada se zyada Rs. {c.max_discount:,.0f} ki bachat')
+        out.append(f'Saves up to Rs. {c.max_discount:,.0f}')
     if c.first_order_only:
-        out.append('Sirf pehle order par')
+        out.append('First order only')
     if c.per_customer_limit:
-        out.append('Ek dafa istemal ho sakta hai' if c.per_customer_limit == 1
-                   else f'Har customer {c.per_customer_limit} dafa istemal kar sakta hai')
+        out.append('Can be used once' if c.per_customer_limit == 1
+                   else f'Each customer can use it {c.per_customer_limit} times')
     if c.vendor_id:
         vp = getattr(c.vendor, 'portal_profile', None)
-        out.append(f'Sirf {vp.business_name if vp else "is store"} ke order par')
+        out.append(f'Valid only on orders from {vp.business_name if vp else "this store"}')
     else:
-        out.append('Har store ke order par')
+        out.append('Valid on orders from any store')
     return out
 
 
@@ -108,7 +108,7 @@ def _available_list(customer):
 
 
 def _expired_list():
-    """Haal hi mein khatam (tareekh) ya poore istemal ho chuke coupons. Naye pehle."""
+    """Recently expired (by date) or fully used coupons. Newest first."""
     now = timezone.now()
     since = now - timedelta(days=EXPIRED_DAYS)
     qs = (Coupon.objects.filter(is_active=True)
@@ -141,7 +141,7 @@ def _page(rows, page, size):
 
 
 def _cart_view(profile):
-    """for_cart: cart ka (calc, subtotal, delivery). Cart khali / kharab ho to (None, 0, 0)."""
+    """for_cart: the cart's (calc, subtotal, delivery). (None, 0, 0) if the cart is empty / broken."""
     try:
         c = _compute(profile, 'standard', '', None)
     except Exception:
@@ -156,7 +156,7 @@ def _cart_view(profile):
 
 @customer_api(['GET'])
 def api_coupons(request, profile):
-    """Coupons ki list: available / used / expired. Login customer ke liye."""
+    """Coupon list: available / used / expired. For logged-in customers."""
     customer = profile.customer
     tab = request.GET.get('tab') or 'available'
     if tab not in TABS:
@@ -188,7 +188,7 @@ def api_coupons(request, profile):
                               'saving': _f(res.total_saving) if res.ok else 0.0})
             rows.append(j)
         if cart_checked and calc is not None:
-            rows.sort(key=lambda j: (0 if j['usable'] else 1, -(j['saving'] or 0)))     # lagne wale + zyada bachat pehle
+            rows.sort(key=lambda j: (0 if j['usable'] else 1, -(j['saving'] or 0)))     # applicable + bigger saving first
         chunk, more = _page(rows, page, COUPON_PAGE_SIZE)
         out.update({'items': chunk, 'has_more': more, 'total': len(rows),
                     'cart_checked': cart_checked, 'cart_empty': bool(cart_checked and calc is None)})
@@ -205,7 +205,7 @@ def api_coupons(request, profile):
                 'order_no': r.sale_order.order_no,
                 'saving': _f(r.discount_amount + r.delivery_waived),
                 'cancelled': cancelled,
-                'note': 'Order cancel hua, coupon wapis mil gaya.' if cancelled else '',
+                'note': 'Order cancelled, coupon returned.' if cancelled else '',
             })
             items.append(j)
         out.update({'items': items, 'has_more': start + COUPON_PAGE_SIZE < total, 'total': total})
@@ -215,7 +215,7 @@ def api_coupons(request, profile):
         for c, reason in chunk:
             j = _coupon_json(c)
             j['reason'] = reason
-            j['note'] = 'Yeh coupon expire ho chuka hai.' if reason == 'expired' else 'Yeh coupon poora istemal ho chuka hai.'
+            j['note'] = 'This coupon has expired.' if reason == 'expired' else 'This coupon has been fully used.'
             items.append(j)
         out.update({'items': items, 'has_more': more, 'total': len(expired)})
     return JsonResponse(out)
@@ -224,7 +224,7 @@ def api_coupons(request, profile):
 # ---------------------------------------------------------------- GET offers/
 
 def _offer_rows(area):
-    """[(product, store_profile, offer)] - har product ka sab se bara live offer, us area ke approved stores ka."""
+    """[(product, store_profile, offer)] - each product's largest live offer, from approved stores in that area."""
     rows = (vendor_offers.live_offers_qs()
             .select_related('product', 'product__vendor__portal_profile')
             .order_by('-discount_percent', 'ends_at', '-id')[:OFFER_POOL])
@@ -241,7 +241,7 @@ def _offer_rows(area):
 
 @customer_api_optional(['GET'])
 def api_offers(request, profile):
-    """Chal rahe offers ke products: store wise filter, page. Guest bhi dekh sakta hai."""
+    """Products with running offers: filter by store, paginated. Guests can view too."""
     area, source = resolve_area(request, profile)
     store_id = _int_param(request, 'store')
     page = _page_number(request)
@@ -263,7 +263,7 @@ def api_offers(request, profile):
               .select_related('category', 'brand', 'unit', 'vendor__portal_profile'))
         prods = {p.pk: p for p in qs}
     ordered = [(prods[p.pk], o) for p, _vp, o in rows if p.pk in prods]
-    # khula stock pehle, phir bara offer, phir jo jaldi khatam ho
+    # in-stock first, then the larger offer, then the one ending soonest
     ordered.sort(key=lambda t: (0 if int(getattr(t[0], 'total_stock', 0) or 0) > 0 else 1,
                                 -t[1].discount_percent, t[1].ends_at, t[0].pk))
 

@@ -6,8 +6,8 @@ import '../utils.dart';
 import 'fav_heart.dart';
 import 'net_image.dart';
 
-/// Pasandida screen ka product (tasveer, naam, unit, qeemat, store, 'Cart mein' button).
-/// Khatam stock / band store par button ki jagah saaf nishan; dil se list se hatta hai (undo ke sath).
+/// Product on the Favorites screen (image, name, unit, price, store, 'Add to cart' button).
+/// For a sold-out item / closed store, a clear mark replaces the button; the heart removes it from the list (with undo).
 class WishlistTile extends StatelessWidget {
   final WishlistItem item;
   final VoidCallback? onTap;
@@ -19,7 +19,7 @@ class WishlistTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = item.card;
     final unavailable = !item.canAdd;
-    final note = !p.storeOpen ? 'Store abhi band hai' : (!p.inStock ? 'Abhi available nahi' : '');
+    final note = !p.storeOpen ? 'Store is currently closed' : (!p.inStock ? 'Not available right now' : '');
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -70,7 +70,7 @@ class WishlistTile extends StatelessWidget {
                                     color: unavailable ? kMuted : kInk)),
                           ),
                         ),
-                        // dil: list ke andar chhota (kone mein jagah banane ke liye margin kam)
+                        // heart: small inside the list (smaller margin to make room in the corner)
                         Transform.translate(
                           offset: const Offset(6, -6),
                           child: FavHeart(
@@ -111,7 +111,7 @@ class WishlistTile extends StatelessWidget {
                         else
                           IconButton.filled(
                             onPressed: onAdd,
-                            tooltip: 'Cart mein dalein',
+                            tooltip: 'Add to cart',
                             style: IconButton.styleFrom(
                               backgroundColor: kOrange,
                               foregroundColor: Colors.white,

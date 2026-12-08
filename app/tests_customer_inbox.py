@@ -3,7 +3,7 @@ Phase C16 tests: notification inbox, preferences, support (api/customer/notifica
 
 Run:  python manage.py test app.tests_customer_inbox -v 2
 
-Asli FCM ko koi call nahi jati: customer_push.push_async mock hota hai. Migration 0069 (2 nayi tables).
+No real FCM calls: customer_push.push_async is mocked. Migration 0069 (2 new tables).
 """
 import importlib
 from unittest import mock
@@ -70,7 +70,7 @@ class AuthTests(InboxBase):
 
 class RecordInboxTests(InboxBase):
     def test_entry_created_even_without_fcm_or_tokens(self):
-        self.assertEqual(self.notify(data={'type': 'order_ready'}), 0)       # push nahi gayi
+        self.assertEqual(self.notify(data={'type': 'order_ready'}), 0)       # no push sent
         self.assertEqual(self.push.call_count, 0)
         n = self.rows().get()
         self.assertEqual((n.title, n.body, n.kind, n.is_read), ('T', 'B', 'order_ready', False))

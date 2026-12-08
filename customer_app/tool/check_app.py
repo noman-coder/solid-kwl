@@ -1,15 +1,15 @@
-"""Customer app ki chhoti static jaanch (Flutter / Dart ke baghair chalti hai). Workflow build se pehle chalata hai.
+"""Small static check for the customer app (runs without Flutter / Dart). The workflow runs it before building.
 
-Usage (customer_app/ folder se):  python3 tool/check_app.py
+Usage (from the customer_app/ folder):  python3 tool/check_app.py
 
-Kya dekhta hai:
-  1. lib/ ki har .dart file mein ( ) { } [ ] barabar hon (strings / comments / ${...} ka khayal rakh kar).
-  2. Har import mil jaye: relative file maujood ho, package pubspec.yaml mein ho (flutter / dart: sdk wale chhor kar).
-  3. Server ka URL sirf services/api.dart mein ho (app ki screens mein kahin nahi - customer ko dikhna nahi chahiye).
-  4. Secret / private key ka koi nishan nahi (license_private, google-services.json, key.properties, keystore).
-  5. print( nahi (debugPrint use hota hai).
-  6. pubspec ka naam / app id / zaroori files (workflow, patch scripts, icons) maujood.
-Koi masla ho to saaf line + file ke saath bata kar exit code 1.
+What it checks:
+  1. ( ) { } [ ] are balanced in every .dart file in lib/ (strings / comments / ${...} are taken into account).
+  2. Every import resolves: relative file exists, package is in pubspec.yaml (except flutter / dart: sdk ones).
+  3. The server URL is only in services/api.dart (nowhere in app screens - customers should not see it).
+  4. No trace of secrets / private keys (license_private, google-services.json, key.properties, keystore).
+  5. No print( (debugPrint is used).
+  6. pubspec name / app id / required files (workflow, patch scripts, icons) exist.
+On a problem it prints a clear line with the file and exits with code 1.
 """
 import os
 import re
@@ -30,7 +30,7 @@ PAIRS = {')': '(', '}': '{', ']': '['}
 
 
 def check_brackets(path, src):
-    """Dart source ke brackets: strings, comments, raw strings aur '${ ... }' ke andar ke code ka khayal."""
+    """Bracket check for Dart source: handles strings, comments, raw strings and code inside '${ ... }'."""
     stack = []          # (char, line)
     i, n, line = 0, len(src), 1
 
@@ -38,8 +38,8 @@ def check_brackets(path, src):
         err(f'{rel(path)}:{line}: {msg}')
 
     def skip_string(i, line):
-        """src[i] string ka pehla quote hai; string ke baad wali position (aur line) lautao.
-        ${...} ke andar ka code bhi bracket-check hota hai (recursive)."""
+        """src[i] is the opening quote of a string; return the position (and line) after the string.
+        Code inside ${...} is bracket-checked too (recursive)."""
         raw = i > 0 and src[i - 1] == 'r' and (i < 2 or not (src[i - 2].isalnum() or src[i - 2] == '_'))
         q = src[i]
         triple = src[i:i + 3] == q * 3
@@ -50,7 +50,7 @@ def check_brackets(path, src):
             if c == '\n':
                 line += 1
                 if not triple:
-                    fail('string line ke andar band nahi hui')
+                    fail('string not closed on the same line')
                     return i + 1, line
             if not raw and c == '\\':
                 i += 2
@@ -73,7 +73,7 @@ def check_brackets(path, src):
                     i += 1
                 continue
             i += 1
-        fail('string band nahi hui')
+        fail('string not closed')
         return i, line
 
     while i < n:
@@ -87,7 +87,7 @@ def check_brackets(path, src):
         elif src.startswith('/*', i):
             j = src.find('*/', i + 2)
             if j < 0:
-                fail('/* comment band nahi hua')
+                fail('/* comment not closed')
                 return
             line += src.count('\n', i, j)
             i = j + 2
@@ -98,17 +98,17 @@ def check_brackets(path, src):
             i += 1
         elif c in ')}]':
             if not stack:
-                fail(f'faltu "{c}"')
+                fail(f'extra "{c}"')
                 return
             o, ol = stack.pop()
             if o != PAIRS[c]:
-                fail(f'"{c}" aya magar "{o}" (line {ol}) khula tha')
+                fail(f'found "{c}" but "{o}" (line {ol}) was open')
                 return
             i += 1
         else:
             i += 1
     for o, ol in stack:
-        err(f'{rel(path)}:{ol}: "{o}" band nahi hua')
+        err(f'{rel(path)}:{ol}: "{o}" not closed')
 
 
 def rel(p):
@@ -120,9 +120,9 @@ def rel(p):
 pub_path = os.path.join(ROOT, 'pubspec.yaml')
 pub = open(pub_path, encoding='utf-8').read() if os.path.exists(pub_path) else ''
 if not pub:
-    err('pubspec.yaml nahi mila')
+    err('pubspec.yaml not found')
 if not re.search(r'^name:\s*kconn_customer\s*$', pub, re.M):
-    err('pubspec.yaml: name kconn_customer hona chahiye (workflow --project-name se milta)')
+    err('pubspec.yaml: name must be kconn_customer (matches the workflow --project-name)')
 deps = set()
 m = re.search(r'^dependencies:\s*\n((?:[ \t]+.*\n|\n)+)', pub, re.M)
 if m:
@@ -140,7 +140,7 @@ for base, _d, files in os.walk(LIB):
             dart_files.append(os.path.join(base, f))
 dart_files.sort()
 if not dart_files:
-    err('lib/ mein koi .dart file nahi')
+    err('no .dart files in lib/')
 
 IMPORT_RE = re.compile(r'''^\s*(?:import|export|part)\s+['"]([^'"]+)['"]''', re.M)
 for path in dart_files:
@@ -152,29 +152,29 @@ for path in dart_files:
         if imp.startswith('package:'):
             pkg = imp[len('package:'):].split('/')[0]
             if pkg not in deps and pkg not in ('flutter', 'kconn_customer'):
-                err(f'{rel(path)}: package "{pkg}" pubspec.yaml ki dependencies mein nahi')
+                err(f'{rel(path)}: package "{pkg}" is not in pubspec.yaml dependencies')
             if pkg == 'kconn_customer':
                 target = os.path.join(LIB, imp.split('/', 1)[1])
                 if not os.path.exists(target):
-                    err(f'{rel(path)}: import nahi mila: {imp}')
+                    err(f'{rel(path)}: import not found: {imp}')
             continue
         target = os.path.normpath(os.path.join(os.path.dirname(path), imp))
         if not os.path.exists(target):
-            err(f'{rel(path)}: import ki file nahi mili: {imp}')
+            err(f'{rel(path)}: imported file not found: {imp}')
     if re.search(r'(?<![A-Za-z_.])print\(', src):
-        err(f'{rel(path)}: print( mat likhein, debugPrint use karein')
+        err(f'{rel(path)}: do not use print(, use debugPrint')
     if rel(path) != 'lib/services/api.dart' and re.search(r'khanewal|https?://', src, re.I):
         for ln_no, ln in enumerate(src.splitlines(), 1):
-            # Map ka OpenStreetMap tile URL aur flutter_map ka userAgentPackageName (app id) server ka pata nahi - jaiz
+            # The OpenStreetMap tile URL and flutter_map's userAgentPackageName (app id) are not the server address - allowed
             if 'tile.openstreetmap.org' in ln or 'userAgentPackageName' in ln:
                 continue
             if re.search(r'khanewal|https?://', ln, re.I) and not ln.lstrip().startswith('//') \
                     and not ln.lstrip().startswith('///'):
-                err(f'{rel(path)}:{ln_no}: server URL / naam sirf services/api.dart mein ho (customer ko nahi dikhna chahiye)')
+                err(f'{rel(path)}:{ln_no}: server URL / name must only be in services/api.dart (customers should not see it)')
     if re.search(r'license_private|google-services\.json|key\.properties|\.jks|\.keystore', src):
-        err(f'{rel(path)}: secret / key ka zikr app code mein nahi hona chahiye')
+        err(f'{rel(path)}: secrets / keys must not be mentioned in app code')
 
-# ------------------------------------------------------------------ zaroori files
+# ------------------------------------------------------------------ required files
 
 for need in ('pubspec.yaml', 'assets/icon/app_icon.png', 'assets/icon/app_icon_fg.png', 'lib/main.dart',
              'lib/theme.dart', 'lib/services/api.dart', 'lib/services/app_state.dart',
@@ -188,38 +188,38 @@ for need in ('pubspec.yaml', 'assets/icon/app_icon.png', 'assets/icon/app_icon_f
              'tool/patch_gradle.py', 'tool/patch_manifest.py', 'tool/patch_push.py',
              'tool/patch_notification.py', 'tool/patch_signing.py'):
     if not os.path.exists(os.path.join(ROOT, need)):
-        err(f'zaroori file nahi mili: {need}')
+        err(f'required file not found: {need}')
 
-# pubspec mein jo asset likha hai wo maujood ho
+# every asset listed in pubspec must exist
 for a in re.findall(r'^\s*-\s*(assets/[^\s#]+)', pub, re.M):
     if not os.path.exists(os.path.join(ROOT, a)):
-        err(f'pubspec.yaml ka asset nahi mila: {a}')
+        err(f'pubspec.yaml asset not found: {a}')
 
 # workflow
 wf = os.path.join(os.path.dirname(ROOT), '.github', 'workflows', 'build_customer_apk.yml')
 if os.path.exists(wf):
     w = open(wf, encoding='utf-8').read()
     if "APP_ID: 'com.khanewal.customer.app'" not in w:
-        err('build_customer_apk.yml: APP_ID com.khanewal.customer.app nahi')
+        err('build_customer_apk.yml: APP_ID com.khanewal.customer.app missing')
     if 'GOOGLE_SERVICES_JSON_CUSTOMER' not in w:
-        err('build_customer_apk.yml: GOOGLE_SERVICES_JSON_CUSTOMER secret nahi')
+        err('build_customer_apk.yml: GOOGLE_SERVICES_JSON_CUSTOMER secret missing')
     if 'name: customer-apk' not in w:
-        err('build_customer_apk.yml: artifact customer-apk nahi')
-# (CI mein repo checkout hota hai, is liye workflow hamesha milti hai; sirf customer_app akeli copy ho to chhor do)
+        err('build_customer_apk.yml: artifact customer-apk missing')
+# (CI checks out the repo, so the workflow is always there; skip when only customer_app was copied)
 
-# Phase C17: pubspec version aur utils.dart ka kAppVersion ek jaisa hon (Settings mein wahi dikhta hai)
+# Phase C17: pubspec version and kAppVersion in utils.dart must match (Settings shows it)
 mv = re.search(r'^version:\s*([0-9.]+)\+(\d+)\s*$', pub, re.M)
 ut_path = os.path.join(ROOT, 'lib', 'utils.dart')
 ut = open(ut_path, encoding='utf-8').read() if os.path.exists(ut_path) else ''
 mk = re.search(r"kAppVersion\s*=\s*'([0-9.]+) \((\d+)\)'", ut)
 if not mv:
-    err('pubspec.yaml: version: X.Y.Z+N likha hona chahiye')
+    err('pubspec.yaml: expected version: X.Y.Z+N')
 elif not mk:
-    err("lib/utils.dart: kAppVersion = 'X.Y.Z (N)' nahi mila")
+    err("lib/utils.dart: kAppVersion = 'X.Y.Z (N)' not found")
 elif (mv.group(1), mv.group(2)) != (mk.group(1), mk.group(2)):
-    err(f'version mel nahi khata: pubspec {mv.group(1)}+{mv.group(2)} aur kAppVersion {mk.group(1)} ({mk.group(2)})')
+    err(f'version mismatch: pubspec {mv.group(1)}+{mv.group(2)} and kAppVersion {mk.group(1)} ({mk.group(2)})')
 
-# release workflow: APK workflow se ek jaisa APP_ID / APP_NAME / API_BASE, aur secrets sirf secrets se
+# release workflow: same APP_ID / APP_NAME / API_BASE as the APK workflow, and secrets only from secrets
 wf_dir = os.path.join(os.path.dirname(ROOT), '.github', 'workflows')
 apk_p, rel_p = os.path.join(wf_dir, 'build_customer_apk.yml'), os.path.join(wf_dir, 'build_customer_release.yml')
 if os.path.exists(apk_p) and os.path.exists(rel_p):
@@ -227,20 +227,20 @@ if os.path.exists(apk_p) and os.path.exists(rel_p):
     for key in ('APP_NAME', 'APP_ID', 'API_BASE'):
         ma, mr = re.search(rf'^\s*{key}:\s*(.+)$', a_txt, re.M), re.search(rf'^\s*{key}:\s*(.+)$', r_txt, re.M)
         if not ma or not mr or ma.group(1).strip() != mr.group(1).strip():
-            err(f'{key} dono workflows (apk / release) mein ek jaisa nahi')
+            err(f'{key} differs between the apk and release workflows')
     for sec in ('CUSTOMER_KEYSTORE_BASE64', 'CUSTOMER_KEYSTORE_PASSWORD', 'CUSTOMER_KEY_ALIAS', 'CUSTOMER_KEY_PASSWORD'):
         if f'secrets.{sec}' not in r_txt:
-            err(f'build_customer_release.yml: secret {sec} nahi')
+            err(f'build_customer_release.yml: secret {sec} missing')
 
-# repo mein secret file na ho
+# no secret files in the repo
 for base, _d, files in os.walk(ROOT):
     for f in files:
         if f in ('license_private.key', 'key.properties', 'google-services.json') or f.endswith(('.jks', '.keystore')):
-            err(f'secret file customer_app mein nahi honi chahiye: {rel(os.path.join(base, f))}')
+            err(f'secret file must not be in customer_app: {rel(os.path.join(base, f))}')
 
 if errors:
-    print('JAANCH NAAKAM:')
+    print('CHECK FAILED:')
     for e in errors:
         print(' -', e)
     sys.exit(1)
-print(f'JAANCH THEEK: {len(dart_files)} dart files, brackets / imports / server URL / secrets sab sahi.')
+print(f'CHECK PASSED: {len(dart_files)} dart files, brackets / imports / server URL / secrets all OK.')

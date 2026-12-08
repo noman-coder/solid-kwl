@@ -5,19 +5,19 @@ import 'dart:typed_data';
 
 import 'api.dart' show kDefaultServer;
 
-/// ISP ka DNS kharab / block ho (site not found) to bhi app chale.
-/// 1) Normal DNS try hota hai. Fail ho to Cloudflare / Google ka DoH (HTTPS DNS) se IP nikalta hai.
-/// 2) Apne server ke liye DoH pehle try hota hai (ISP ka ghalat jawab bhi bypass ho jata hai).
-/// Sab http / Image.network / CachedNetworkImage requests is se guzarti hain (HttpOverrides).
+/// Keeps the app working even if the ISP's DNS is broken / blocked (site not found).
+/// 1) Normal DNS is tried first. If it fails, the IP is looked up through Cloudflare / Google DoH (HTTPS DNS).
+/// 2) For our own server, DoH is tried first (this also bypasses a wrong answer from the ISP).
+/// All http / Image.network / CachedNetworkImage requests pass through this (HttpOverrides).
 ///
-/// HTTPS ke liye ek chhota local CONNECT tunnel (127.0.0.1) chalta hai: wo DoH se IP nikal kar
-/// TCP connect karta hai aur bytes seedhe aage pipe kar deta hai. TLS handshake / SNI / certificate check
-/// HttpClient khud domain ke naam par karta hai, isliye safety kam nahi hoti.
-/// (Dart ka ConnectionTask ab final class hai, is liye custom task banana mumkin nahi; tunnel us se bachata hai.)
+/// For HTTPS, a small local CONNECT tunnel (127.0.0.1) runs: it looks up the IP via DoH,
+/// connects over TCP and pipes the bytes straight through. The TLS handshake / SNI / certificate check
+/// is done by HttpClient itself against the domain name, so security is not reduced.
+/// (Dart's ConnectionTask is now a final class, so a custom task is not possible; the tunnel avoids that.)
 ///
-/// main() mein:  HttpOverrides.global = DnsFallbackOverrides();  await DnsFallbackOverrides.start();
+/// In main():  HttpOverrides.global = DnsFallbackOverrides();  await DnsFallbackOverrides.start();
 class DnsFallbackOverrides extends HttpOverrides {
-  /// In hosts ke liye DoH pehle (apna server). Default: app ka apna server (api.dart se).
+  /// DoH is tried first for these hosts (our own server). Default: the app's own server (from api.dart).
   DnsFallbackOverrides({Set<String>? dohFirstHosts}) {
     _dohFirst = dohFirstHosts ?? {Uri.parse(kDefaultServer).host};
   }
@@ -27,8 +27,8 @@ class DnsFallbackOverrides extends HttpOverrides {
   static ServerSocket? _server;
   static Future<void>? _starting;
 
-  /// Local tunnel chalu karta hai (dobara bulane par kuch nahi karta). Fail ho to khamoshi se band;
-  /// us surat mein HTTPS normal DNS se chalta hai.
+  /// Starts the local tunnel (does nothing if called again). If it fails, it silently stops;
+  /// in that case HTTPS works with normal DNS.
   static Future<void> start() => _starting ??= _bind();
 
   static Future<void> _bind() async {
@@ -53,12 +53,12 @@ class DnsFallbackOverrides extends HttpOverrides {
     };
     client.connectionFactory = (Uri url, String? proxyHost, int? proxyPort) async {
       if (proxyHost != null) {
-        // Hamara local tunnel (ya koi aur proxy): seedha TCP.
+        // Our local tunnel (or another proxy): plain TCP.
         final addrs = await _resolve(proxyHost);
         return Socket.startConnect(addrs.first, proxyPort ?? 80);
       }
       if (url.scheme == 'https') {
-        // Tunnel chalu na ho (ya IP host): normal secure connect.
+        // Tunnel not running (or an IP host): normal secure connect.
         final ConnectionTask<Socket> t = await SecureSocket.startConnect(
           url.host,
           url.port,
@@ -122,7 +122,7 @@ class DnsFallbackOverrides extends HttpOverrides {
           final s = await _connectTo(host, port);
           remote = s;
           client.add(latin1.encode('HTTP/1.1 200 Connection Established\r\n\r\n'));
-          // CONNECT ke baad ka koi extra byte (aam taur par nahi hota) aage bhejo.
+          // Forward any extra byte that comes after CONNECT (normally there is none).
           if (bytes.length > end) s.add(bytes.sublist(end));
           s.listen(
             client.add,
@@ -161,13 +161,13 @@ class DnsFallbackOverrides extends HttpOverrides {
         last = e;
       }
     }
-    throw last ?? SocketException('connect nahi hua: $host');
+    throw last ?? SocketException('Could not connect: $host');
   }
 
   // ------------------------------------------------------------------ DNS
 
   static Future<List<InternetAddress>> _resolve(String host) async {
-    // Seedha IP ho (jaise 1.1.1.1) to DNS ki zaroorat nahi.
+    // If it is already an IP (e.g. 1.1.1.1), no DNS is needed.
     final direct = InternetAddress.tryParse(host);
     if (direct != null) return [direct];
 
@@ -187,9 +187,9 @@ class DnsFallbackOverrides extends HttpOverrides {
       final d = await _doh(host);
       if (d.isNotEmpty) return _store(host, d);
     }
-    // Aakhri umeed: purana cache (expire ho chuka ho tab bhi).
+    // Last resort: the old cache (even if it has expired).
     if (fresh != null) return fresh.addrs;
-    throw SocketException('DNS resolve nahi hua: $host');
+    throw SocketException('DNS could not be resolved: $host');
   }
 
   static List<InternetAddress> _store(String host, List<InternetAddress> a) {
@@ -197,7 +197,7 @@ class DnsFallbackOverrides extends HttpOverrides {
     return a;
   }
 
-  /// DoH: pehle Cloudflare (1.1.1.1), phir Google (8.8.8.8). Dono seedhe IP par, DNS ke baghair.
+  /// DoH: Cloudflare (1.1.1.1) first, then Google (8.8.8.8). Both go directly to the IP, without DNS.
   static Future<List<InternetAddress>> _doh(String host) async {
     final servers = <Uri>[
       Uri(scheme: 'https', host: '1.1.1.1', path: '/dns-query', queryParameters: {'name': host, 'type': 'A'}),
@@ -223,7 +223,7 @@ class DnsFallbackOverrides extends HttpOverrides {
         }
         if (out.isNotEmpty) return out;
       } catch (_) {
-        // agla DoH server try karo
+        // try the next DoH server
       } finally {
         c.close(force: true);
       }

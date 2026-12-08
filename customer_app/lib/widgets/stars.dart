@@ -5,7 +5,7 @@ import '../theme.dart';
 
 const Color kStarColor = Color(0xFFF59E0B);
 
-/// Sirf dikhane wale sitare (1..5). `size` chhota rakh sakte hain list ke liye.
+/// Display-only stars (1..5). Use a smaller `size` for lists.
 class StarsView extends StatelessWidget {
   final int stars;
   final double size;
@@ -24,7 +24,7 @@ class StarsView extends StatelessWidget {
   }
 }
 
-/// Dabane wale bare sitare (rating chunne ke liye). 0 = abhi kuch nahi chuna.
+/// Large tappable stars (for choosing a rating). 0 = nothing chosen yet.
 class StarPicker extends StatelessWidget {
   final int value;
   final ValueChanged<int> onChanged;
@@ -34,17 +34,17 @@ class StarPicker extends StatelessWidget {
   static String labelFor(int v) {
     switch (v) {
       case 1:
-        return 'Bohat bura';
+        return 'Very bad';
       case 2:
-        return 'Theek nahi';
+        return 'Bad';
       case 3:
-        return 'Theek thaak';
+        return 'Okay';
       case 4:
-        return 'Acha';
+        return 'Good';
       case 5:
-        return 'Bohat acha';
+        return 'Very good';
       default:
-        return 'Sitare dabayein';
+        return 'Tap a star';
     }
   }
 
@@ -58,7 +58,7 @@ class StarPicker extends StatelessWidget {
             for (var i = 1; i <= 5; i++)
               Semantics(
                 button: true,
-                label: '$i sitare',
+                label: i == 1 ? '$i star' : '$i stars',
                 child: InkResponse(
                   radius: 26,
                   onTap: enabled

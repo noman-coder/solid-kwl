@@ -159,18 +159,18 @@ AREA_SESSION_KEY = 'delivery_area'
 
 
 def _alias_product_ids(text):
-    """Admin ne (Traffic Analytics se) jo alias lagaye, un se mile products ki ids (subquery, join nahi)."""
+    """Ids of products matched by the aliases the admin set (via Traffic Analytics) (subquery, no join)."""
     from app.models import ProductAlias
     return ProductAlias.objects.filter(alias__icontains=text).values('product_id')
 
 
 def get_delivery_area(request):
     """
-    Customer ka "Deliver to" location.
-    1) session mein jo customer ne khud chuna
-    2) login customer ka default address ka shehar
-    3) address text mein se pehchana hua shehar
-    Kuch na mile to '' (page par "Select location" dikhta hai).
+    The customer's "Deliver to" location.
+    1) what the customer chose themselves (in the session)
+    2) the city of the logged-in customer's default address
+    3) a city recognised in the address text
+    If nothing is found, '' (the page shows "Select location").
     """
     chosen = (request.session.get(AREA_SESSION_KEY) or '').strip()
     if chosen:
@@ -191,7 +191,7 @@ def get_delivery_area(request):
 
 @require_POST
 def set_delivery_area(request):
-    """Customer apna "Deliver to" location chunta (ya clear karta) hai. Sirf session mein save hota hai."""
+    """The customer chooses (or clears) their "Deliver to" location. Saved in the session only."""
     area = (request.POST.get('area') or '').strip()
     if not area and request.body:
         try:
@@ -494,7 +494,7 @@ def calculate_cart_data(cart, customer=None, delivery_type='standard'):
         
         cart_items.append(cart_item)
     
-    # ✅ Store ke qaide (vendor store: apni delivery fee + minimum order)
+    # ✅ Store rules (vendor store: its own delivery fee + minimum order)
     store = store_orders.cart_store_rules(cart, subtotal)
 
     if store['is_vendor_store']:
@@ -660,12 +660,12 @@ def enrich_recently_viewed_with_prices(recently_viewed, cart=None):
 
 
 def store_closed_message(product):
-    """Vendor ka store abhi band ho to message, warna None (shop ki apni products par kabhi nahi)."""
+    """Message if the vendor's store is currently closed, otherwise None (never for the shop's own products)."""
     if not product.vendor_id:
         return None
     vp = getattr(product.vendor, 'portal_profile', None)
     if vp is not None and not vp.is_open_now:
-        return f'{vp.business_name} abhi band hai, baad mein order karein.'
+        return f'{vp.business_name} is currently closed. Please order later.'
     return None
 
 
@@ -682,7 +682,7 @@ def get_product_final_price(product):
         base_price = product.price
     
     discount = product.discount_percentage
-    if not hasattr(product, 'offer_percent'):        # offer (V13-B) abhi memory mein nahi laga -> yahin laga lo
+    if not hasattr(product, 'offer_percent'):        # offer (V13-B) is not applied in memory yet -> apply it here
         try:
             discount = vendor_offers.effective_discount(product)
         except Exception:
@@ -723,8 +723,8 @@ def _category_emoji(name):
 
 
 def _home_categories():
-    """Shop home grid: sirf wo categories jin mein kam az kam 1 active product ho (DB change nahi).
-    Tarteeb: admin ne jin ko 'Shop order' diya wo pehle (1,2,3...), phir baqi ziyada products wali pehle."""
+    """Shop home grid: only categories with at least 1 active product (no DB change).
+    Order: categories the admin gave a 'Shop order' come first (1,2,3...), then the rest, those with more products first."""
     cached = cache.get('shop_home_categories')
     if cached is not None:
         return cached
@@ -739,7 +739,7 @@ def _home_categories():
 
 
 def _home_masters():
-    """Master (bari) categories jin ke andar kam az kam 1 active product ho."""
+    """Master (top-level) categories that contain at least 1 active product."""
     cached = cache.get('shop_home_masters')
     if cached is not None:
         return cached
@@ -753,9 +753,9 @@ def _home_masters():
 
 
 def _home_tiles(master_id=None):
-    """Shop home ke tiles: (tiles, selected_master_name).
-    Ab sab categories alag-alag aur flat hain (Food & Drinks ke andar sub-categories wali nesting nahi).
-    master_id sirf purane links/app ke liye accept hota hai, ignore hota hai. Page kabhi khali nahi (flat list)."""
+    """Shop home tiles: (tiles, selected_master_name).
+    All categories are now separate and flat (no nesting of sub-categories inside Food & Drinks).
+    master_id is accepted only for old links / the app and is ignored. The page is never empty (flat list)."""
     return [dict(c, href=f"?category={c['id']}#products-section") for c in _home_categories()], ''
 
 
@@ -823,7 +823,7 @@ def shop_home(request):
     if not category_id:
         try:
             master_id = int(request.GET.get('master', ''))
-            products = products.filter(category__master_id=master_id)      # master khuli: us ki sab sub-categories ke products
+            products = products.filter(category__master_id=master_id)      # master open: products of all its sub-categories
         except (ValueError, TypeError):
             master_id = ''
 
@@ -955,13 +955,13 @@ def shop_home(request):
     from .geo import get_customer_location
     shop_customer_loc = get_customer_location(request)
 
-    # Talabat-style home: admin banners + featured stores (sirf kharab hone par khali, page nahi tootta)
+    # Talabat-style home: admin banners + featured stores (empty only on failure, the page does not break)
     banners, featured_stores = [], []
     try:
         from ..models import ShopBanner, VendorProfile
         banners = list(ShopBanner.live()[:8])
         for b in banners:
-            b.target = reverse('shop_banner_click', args=[b.id]) if b.get_link() else ''   # click ginta hai phir asli link par jata hai
+            b.target = reverse('shop_banner_click', args=[b.id]) if b.get_link() else ''   # counts the click, then goes to the real link
         live_vendors = Product.objects.filter(
             is_active=True, approval_status='approved', vendor__isnull=False
         ).values('vendor')
@@ -1030,7 +1030,7 @@ def shop_home(request):
 # ============================================
 
 def _price_products(items):
-    """Product cards ke liye batch price, discount aur stock lagata hai (related products wali hi logic)."""
+    """Applies price, discount and stock in a batch for product cards (same logic as related products)."""
     items = list(items)
     if not items:
         return items
@@ -1056,7 +1056,7 @@ def _price_products(items):
 
 
 def _in_wishlist(request, product_id):
-    """Favorites mein hai? (login na ho ya koi dikkat ho to False; page kabhi nahi tootta)"""
+    """Is it in Favorites? (False if not logged in or on any problem; the page never breaks)"""
     try:
         from .views_customer_tools import wishlist_ids
         return product_id in wishlist_ids(request)
@@ -1218,7 +1218,7 @@ def buy_now(request, product_id):
             messages.error(request, f'{product.name} is out of stock!')
             return redirect('shop_product_detail', pk=product.id)
 
-        # Product page se chuni hui quantity (1 se 99, stock se zyada nahi)
+        # Quantity chosen on the product page (1 to 99, not more than stock)
         try:
             qty = int(request.GET.get('qty', 1))
         except (TypeError, ValueError):
@@ -1307,7 +1307,7 @@ def add_to_cart(request):
         cart = request.session.get('cart', {})
         product_key = str(product_id)
 
-        # ✅ Ek waqt mein ek hi store: doosre store ka maal aaye to poochho
+        # ✅ One store at a time: ask if items from another store are added
         new_store = product.vendor_id or 0
         current_store = store_orders.cart_store_id(cart)
         if cart and current_store is not None and current_store != new_store:
@@ -1633,14 +1633,14 @@ def checkout(request):
         else:
             otp_masked_email = email
     
-    # ✅ Coupon (session mein ho to dobara parkh kar net total banao)
+    # ✅ Coupon (if in the session, re-check it and compute the net total)
     from . import coupons as coupon_engine
     coupon_info = coupon_engine.checkout_summary(
         request, profile.customer if profile else None, cart, data)
     if coupon_info['error']:
         messages.warning(request, f"Coupon hata diya gaya: {coupon_info['error']}")
 
-    # COD + JazzCash/EasyPaisa (sirf jab company settings mein number likha ho). Bank nahi.
+    # COD + JazzCash/EasyPaisa (only when a number is set in company settings). No bank.
     payment_methods, payment_numbers = get_payment_options()
     
     company = CompanyInfo.objects.first()
@@ -1770,13 +1770,13 @@ def place_order(request):
         cart_data = calculate_cart_data(cart, customer=customer, delivery_type=delivery_type)
         delivery_charges = cart_data['delivery_charges']
 
-        # ✅ Store ke qaide: band store / minimum order / mixed cart
+        # ✅ Store rules: closed store / minimum order / mixed cart
         store_error = store_orders.validate_cart_for_order(cart, cart_data['subtotal'])
         if store_error:
             messages.error(request, store_error)
             return redirect('cart_view')
         
-        # ✅ Coupon (agar lagaya ho) - dobara parkho; naakaam ho to order rok kar wajah batao
+        # ✅ Coupon (if applied) - re-check it; if it fails, stop the order and explain why
         from . import coupons as coupon_engine
         coupon_res = coupon_engine.evaluate_session(
             request, customer, cart, cart_data['subtotal'], delivery_charges)
@@ -1835,7 +1835,7 @@ def place_order(request):
                 'total': float(item_total),
             })
         
-        # ✅ Coupon ka istemal likho (limit lock ke saath); na ho paye to discount hat jata hai
+        # ✅ Record the coupon use (with the limit lock); if that fails, the discount is removed
         coupon_discount = Decimal('0.00')
         if coupon_on:
             applied, coupon_discount, paid_delivery = coupon_engine.apply_to_new_order(
@@ -1845,14 +1845,14 @@ def place_order(request):
                 order.save(update_fields=['advance_payment'])
         delivery_charges = paid_delivery
 
-        # ✅ Final total with delivery (coupon ke baad)
+        # ✅ Final total with delivery (after the coupon)
         final_total = total_amount - coupon_discount + delivery_charges
 
-        # ✅ Vendor ko naye order ki khabar
+        # ✅ Notify the vendor of the new order
         store_orders.notify_vendor_new_order(order)
         from app.shop_traffic import log_order
         log_order(request, order)
-        store_orders.email_new_order(order, request)   # vendor + admin ko email
+        store_orders.email_new_order(order, request)   # email to vendor + admin
         
         profile.record_successful_order()
         
@@ -1868,14 +1868,14 @@ def place_order(request):
         request.session.pop('delivery_type', None)
         request.session.pop('coupon_code', None)
         if not was_buy_now:
-            request.session['cart'] = {}  # Buy Now order mein customer ki cart wese hi rehti hai
+            request.session['cart'] = {}  # with a Buy Now order the customer's cart stays as it is
         request.session.modified = True
         request.session.save()
         
         company = CompanyInfo.objects.first()
         company_name_str = company.name if company else 'Shop'
 
-        # ✅ Notify admins + shop admins (superuser + staff) - bell; email email_new_order se jati hai
+        # ✅ Notify admins + shop admins (superuser + staff) - bell; the email is sent by email_new_order
         try:
             store_orders.notify_admins(
                 f'🛒 New Web Order - {customer.name}',
@@ -1906,7 +1906,7 @@ def place_order(request):
                         address=customer_address
                     )
 
-                # Admin + vendor ko email: store_orders.email_new_order (upar)
+                # Email to admin + vendor: store_orders.email_new_order (above)
             except Exception as e:
                 logger.error(f"Order email sending error: {e}")
 
@@ -2047,7 +2047,7 @@ def my_orders(request):
     paginator = Paginator(orders, 10)
     page = request.GET.get('page', 1)
     page_obj = paginator.get_page(page)
-    for _o in page_obj:           # sirf display: invoiced = delivered
+    for _o in page_obj:           # display only: invoiced = delivered
         if _o.status == 'invoiced':
             _o.status = 'delivered'
     
@@ -2082,7 +2082,7 @@ def order_detail_customer(request, order_id):
     order = get_object_or_404(SaleOrder, id=order_id, customer=customer)
     items = order.items.all().select_related('product')
 
-    # Invoice ban jane ke baad status 'invoiced' hota hai; customer ko "Delivered" hi dikhao (sirf display)
+    # After the invoice is created the status becomes 'invoiced'; always show the customer "Delivered" (display only)
     if order.status == 'invoiced':
         order.status = 'delivered'
 
@@ -2110,7 +2110,7 @@ def order_detail_customer(request, order_id):
     company = CompanyInfo.objects.first()
     cart = request.session.get('cart', {})
 
-    # ✅ Store ki maloomat; reject hua ho to refund note + doosre stores
+    # ✅ Store details; if rejected, the refund note + other stores
     is_store_order = bool(order.vendor_id)
     store_rejected = is_store_order and order.status == 'cancelled' and bool(order.reject_reason)
     
@@ -2141,7 +2141,7 @@ def order_detail_customer(request, order_id):
 
 @customer_login_required
 def order_live_location(request, order_id):
-    """Customer ke order ka rider-live-location (JSON). Sirf apna order, sirf delivery ke dauran."""
+    """Rider live location of the customer's order (JSON). Own order only, only during delivery."""
     if not hasattr(request.user, 'customer_profile'):
         return JsonResponse({'active': False}, status=403)
     cp = request.user.customer_profile
@@ -2212,7 +2212,7 @@ def cancel_order_customer(request, order_id):
             cancel_msg = f'Customer: {customer.name}\nReason: {reason}'
             store_orders.notify_admins(f'❌ Order Cancelled - #{order.order_no}', cancel_msg,
                                        link=f'/orders/sale/{order.id}/', kind='warning')
-            # Store (shop owner) ko bhi batao ke customer ne order cancel kar diya
+            # Also tell the store (shop owner) that the customer cancelled the order
             store_orders.notify_vendor_user(order, f'❌ Order #{order.order_no} cancel ho gaya',
                                             cancel_msg, kind='warning')
         except Exception:

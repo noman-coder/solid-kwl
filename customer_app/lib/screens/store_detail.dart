@@ -21,17 +21,17 @@ import '../widgets/store_product_tile.dart';
 import 'product_detail.dart';
 import 'store_reviews_screen.dart';
 
-/// Kisi bhi jagah se store ka page kholo (Home, Stores tab, banner...). `preview` ho to load hote waqt naam dikhta hai.
+/// Open the store page from anywhere (Home, Stores tab, banner...). If `preview` is given, the name is shown while loading.
 Future<void> openStore(BuildContext context, int storeId, {StoreCard? preview}) {
   return Navigator.of(context).push<void>(
     MaterialPageRoute<void>(builder: (_) => StoreDetailScreen(storeId: storeId, preview: preview)),
   );
 }
 
-/// Store ka poora page (Phase C5): cover, info card, coupons, sticky category tabs, products (agla page neeche scroll par),
-/// 'store band hai' patti, search, share.
+/// Full store page (Phase C5): cover, info card, coupons, sticky category tabs, products (next page on scroll down),
+/// 'store is closed' banner, search, share.
 ///
-/// Band store / khatam stock ke products par 'Add' band. 'Add' par product cart mein jata hai (Phase C7).
+/// 'Add' is disabled for a closed store / out-of-stock products. Tapping 'Add' puts the product in the cart (Phase C7).
 class StoreDetailScreen extends StatefulWidget {
   final int storeId;
   final StoreCard? preview;
@@ -47,18 +47,18 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
   final FocusNode _searchFocus = FocusNode();
   Timer? _debounce;
 
-  StoreDetailData? _data; // pehla jawab (store info + menu); baad mein refresh par badalta hai
+  StoreDetailData? _data; // first response (store info + menu); replaced on later refreshes
   List<StoreProduct> _products = [];
   int _page = 1;
   bool _hasMore = false;
-  bool _loading = true; // pehli dafa poora page
-  bool _productsLoading = false; // category / search badli: sirf products dobara
+  bool _loading = true; // first time: the whole page
+  bool _productsLoading = false; // category / search changed: reload only the products
   bool _loadingMore = false;
   bool _moreFailed = false;
   bool _searching = false;
-  ApiException? _error; // pehla load fail (poori screen)
-  ApiException? _productsError; // category / search ka load fail (sirf products ki jagah)
-  int? _category; // null = sab, 0 = bina category wale
+  ApiException? _error; // first load failed (whole screen)
+  ApiException? _productsError; // category / search load failed (products area only)
+  int? _category; // null = all, 0 = without a category
   String _q = '';
   int _seq = 0;
 
@@ -85,7 +85,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 500) _loadMore();
   }
 
-  /// `full` true: poora page (pehli dafa / pull-to-refresh); false: sirf products (category / search badli).
+  /// `full` true: the whole page (first time / pull-to-refresh); false: only products (category / search changed).
   Future<void> _load({bool full = true}) async {
     final seq = ++_seq;
     setState(() {
@@ -106,7 +106,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
     } on ApiException catch (e) {
       err = e;
     } catch (_) {
-      err = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+      err = ApiException('Something went wrong. Please try again.', 0);
     }
     if (!mounted || seq != _seq) return;
     setState(() {
@@ -119,18 +119,18 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
         _hasMore = fresh.hasMore;
         _error = null;
       } else if (_data == null) {
-        _error = err; // pehla load fail: poori screen par error
+        _error = err; // first load failed: error on the whole screen
       } else if (!full) {
-        _productsError = err; // category / search fail: products ki jagah error + retry
+        _productsError = err; // category / search failed: error + retry in place of products
         _products = [];
         _hasMore = false;
       }
-      // pull-to-refresh fail: purane products dikhte rahen
+      // pull-to-refresh failed: keep showing the old products
     });
     if (fresh == null && _data != null && full && err != null) AppScope.read(context).say(err.message);
     if (fresh != null) {
       final st = AppScope.read(context);
-      if (st.loggedIn) st.favorites.seedStore(fresh.store.card.id, fresh.store.isFavorite); // server ki halat se dil milao
+      if (st.loggedIn) st.favorites.seedStore(fresh.store.card.id, fresh.store.isFavorite); // sync the heart with the server state
     }
   }
 
@@ -213,13 +213,13 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
       await Share.share(text, subject: name);
     } catch (_) {
       await Clipboard.setData(ClipboardData(text: text));
-      if (mounted) AppScope.read(context).say('Link copy ho gaya.');
+      if (mounted) AppScope.read(context).say('Link copied.');
     }
   }
 
   Future<void> _copy(String code) async {
     await Clipboard.setData(ClipboardData(text: code));
-    if (mounted) AppScope.read(context).say('Code "$code" copy ho gaya.');
+    if (mounted) AppScope.read(context).say('Code "$code" copied.');
   }
 
   void _showRatings(StoreInfo info) {
@@ -245,11 +245,11 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
               )
             : EmptyState(
                 icon: _error != null && _error!.isNetwork ? Icons.wifi_off_rounded : Icons.storefront_outlined,
-                title: _error != null && _error!.status == 404 ? 'Yeh store nahi mila' : 'Store nahi khul saka',
-                message: _error?.message ?? 'Dobara koshish karein.',
+                title: _error != null && _error!.status == 404 ? 'Store not found' : 'Couldn\'t open the store',
+                message: _error?.message ?? 'Try again.',
                 action: _error != null && _error!.status == 404
-                    ? OutlinedButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Wapas'))
-                    : FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+                    ? OutlinedButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Go back'))
+                    : FilledButton(onPressed: _load, child: const Text('Try again')),
               ),
       );
     }
@@ -275,8 +275,8 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                       level: NoticeLevel.error,
                       icon: Icons.storefront_outlined,
                       text: info.card.closedMessage.isNotEmpty
-                          ? '${info.card.closedMessage} Abhi order nahi ho sakta.'
-                          : 'Yeh store abhi band hai. Abhi order nahi ho sakta.',
+                          ? '${info.card.closedMessage} Orders can\'t be placed right now.'
+                          : 'This store is currently closed. Orders can\'t be placed right now.',
                     ),
                   ),
                 )
@@ -286,7 +286,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                     padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
                     child: NoticeCard(
                       level: NoticeLevel.warn,
-                      text: 'Store abhi busy hai - order lete hain, magar delivery mein der ho sakti hai.',
+                      text: 'The store is busy right now - we are taking orders, but delivery may be delayed.',
                     ),
                   ),
                 ),
@@ -297,7 +297,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                     child: NoticeCard(
                       level: NoticeLevel.warn,
                       icon: Icons.location_off_outlined,
-                      text: info.areaMessage.isNotEmpty ? info.areaMessage : 'Yeh store aap ke area mein deliver nahi karta.',
+                      text: info.areaMessage.isNotEmpty ? info.areaMessage : 'This store does not deliver to your area.',
                     ),
                   ),
                 ),
@@ -325,10 +325,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                       onChanged: _onSearchChanged,
                       onSubmitted: (v) => _applySearch(v.trim()),
                       decoration: InputDecoration(
-                        hintText: '${info.card.name} mein dhoondhein',
+                        hintText: 'Search in ${info.card.name}',
                         prefixIcon: const Icon(Icons.search_rounded, color: kMuted),
                         suffixIcon: IconButton(
-                            icon: const Icon(Icons.close_rounded), tooltip: 'Band karein', onPressed: _toggleSearch),
+                            icon: const Icon(Icons.close_rounded), tooltip: 'Close', onPressed: _toggleSearch),
                       ),
                     ),
                   ),
@@ -341,7 +341,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
     );
   }
 
-  // ---------------------------------------------------------------- hisse
+  // ---------------------------------------------------------------- parts
 
   Widget _appBar(StoreInfo info) {
     final card = info.card;
@@ -353,17 +353,17 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
       automaticallyImplyLeading: false,
       leading: Padding(
         padding: const EdgeInsets.all(6),
-        child: _RoundButton(icon: Icons.arrow_back_rounded, tooltip: 'Wapas', onTap: () => Navigator.of(context).maybePop()),
+        child: _RoundButton(icon: Icons.arrow_back_rounded, tooltip: 'Back', onTap: () => Navigator.of(context).maybePop()),
       ),
       actions: [
         _RoundButton(
             icon: _searching ? Icons.search_off_rounded : Icons.search_rounded,
-            tooltip: 'Store mein dhoondhein',
+            tooltip: 'Search in store',
             onTap: _toggleSearch),
         const SizedBox(width: 6),
         FavHeart(kind: FavKind.store, id: card.id, name: card.name, style: FavStyle.round),
         const SizedBox(width: 6),
-        _RoundButton(icon: Icons.share_rounded, tooltip: 'Share karein', onTap: _share),
+        _RoundButton(icon: Icons.share_rounded, tooltip: 'Share', onTap: _share),
         const SizedBox(width: 10),
       ],
       flexibleSpace: LayoutBuilder(
@@ -410,9 +410,9 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
     final c = info.card;
     final sub = [c.type, c.city].where((e) => e.isNotEmpty).join(' - ');
     final freeLine = c.freeDelivery
-        ? 'Is store ki delivery free hai'
+        ? 'Delivery from this store is free'
         : (d.delivery.freeEnabled && d.delivery.freeThreshold > 0
-            ? '${rs(d.delivery.freeThreshold)} se upar order par delivery free'
+            ? 'Free delivery on orders above ${rs(d.delivery.freeThreshold)}'
             : '');
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -477,12 +477,12 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                           color: const Color(0xFFB45309)),
                     )
                   else
-                    const _Fact(icon: Icons.star_outline_rounded, text: 'Abhi rating nahi'),
+                    const _Fact(icon: Icons.star_outline_rounded, text: 'No ratings yet'),
                   if (c.timeText.isNotEmpty) _Fact(icon: Icons.schedule_rounded, text: c.timeText),
                   c.freeDelivery
                       ? const _Fact(icon: Icons.delivery_dining_rounded, text: 'Delivery free', color: kGreen)
                       : _Fact(icon: Icons.delivery_dining_rounded, text: 'Delivery ${rs(c.deliveryFee)}'),
-                  if (c.minOrder > 0) _Fact(icon: Icons.shopping_bag_outlined, text: 'Kam az kam ${rs(c.minOrder)}'),
+                  if (c.minOrder > 0) _Fact(icon: Icons.shopping_bag_outlined, text: 'Minimum order ${rs(c.minOrder)}'),
                   if (c.distanceText.isNotEmpty) _Fact(icon: Icons.near_me_rounded, text: c.distanceText),
                   if (info.hoursText.isNotEmpty) _Fact(icon: Icons.access_time_rounded, text: info.hoursText),
                 ],
@@ -519,8 +519,8 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
           itemBuilder: (_, i) {
             final c = coupons[i];
             final rule = [
-              if (c.minOrder > 0) '${rs(c.minOrder)} se upar',
-              if (c.firstOrderOnly) 'pehle order par',
+              if (c.minOrder > 0) 'above ${rs(c.minOrder)}',
+              if (c.firstOrderOnly) 'on first order',
             ].join(' - ');
             return InkWell(
               onTap: () => _copy(c.code),
@@ -580,9 +580,9 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
             height: 280,
             child: EmptyState(
               icon: e.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-              title: 'Products nahi aa sake',
+              title: 'Couldn\'t load products',
               message: e.message,
-              action: FilledButton(onPressed: () => _load(full: false), child: const Text('Dobara koshish karein')),
+              action: FilledButton(onPressed: () => _load(full: false), child: const Text('Try again')),
             ),
           ),
         ),
@@ -596,10 +596,10 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
             height: 280,
             child: EmptyState(
               icon: searching ? Icons.search_off_rounded : Icons.inventory_2_outlined,
-              title: searching ? 'Koi product nahi mila' : 'Abhi koi product nahi',
+              title: searching ? 'No products found' : 'No products yet',
               message: searching
-                  ? '"$_q" se milta koi product is store mein nahi.'
-                  : (_category != null ? 'Is category mein abhi koi product nahi.' : 'Is store ne abhi products nahi lagaye.'),
+                  ? 'No products matching "$_q" in this store.'
+                  : (_category != null ? 'There are no products in this category yet.' : 'This store has not added any products yet.'),
             ),
           ),
         ),
@@ -620,7 +620,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                 if (newGroup)
                   Padding(
                     padding: EdgeInsets.fromLTRB(2, i == 0 ? 8 : 18, 0, 8),
-                    child: Text(sp.categoryName.isEmpty ? 'Doosra' : sp.categoryName,
+                    child: Text(sp.categoryName.isEmpty ? 'Other' : sp.categoryName,
                         style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: kInk)),
                   ),
                 Padding(
@@ -654,7 +654,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
           child: TextButton.icon(
             onPressed: _loadMore,
             icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Aur products nahi aa sake - dobara'),
+            label: const Text('Couldn\'t load more products - try again'),
           ),
         ),
       );
@@ -663,7 +663,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
   }
 }
 
-// ---------------------------------------------------------------- chhote widgets
+// ---------------------------------------------------------------- small widgets
 
 class _RoundButton extends StatelessWidget {
   final IconData icon;
@@ -710,7 +710,7 @@ class _StatusPill extends StatelessWidget {
         fg = kGreen;
         bg = kGreenSoft;
     }
-    final label = text.isNotEmpty ? text : (status == 'closed' ? 'Abhi band hai' : 'Khula hai');
+    final label = text.isNotEmpty ? text : (status == 'closed' ? 'Currently closed' : 'Open');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
@@ -738,7 +738,7 @@ class _Fact extends StatelessWidget {
   }
 }
 
-/// Sticky category tabs: "Sab (n)" + store ki categories.
+/// Sticky category tabs: "All (n)" + the store's categories.
 class _MenuTabsDelegate extends SliverPersistentHeaderDelegate {
   final List<StoreMenuItem> menu;
   final int total;
@@ -764,7 +764,7 @@ class _MenuTabsDelegate extends SliverPersistentHeaderDelegate {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
         children: [
-          _tab('Sab ($total)', selected == null, () => onPick(null)),
+          _tab('All ($total)', selected == null, () => onPick(null)),
           for (final m in menu) _tab('${m.name} (${m.count})', selected == m.id, () => onPick(m.id)),
         ],
       ),
@@ -798,7 +798,7 @@ class _RatingSheet extends StatelessWidget {
 
   void _openReviews(BuildContext context) {
     final nav = Navigator.of(context);
-    nav.pop(); // sheet band
+    nav.pop(); // close the sheet
     nav.push<void>(MaterialPageRoute<void>(
         builder: (_) => StoreReviewsScreen(storeId: info.card.id, storeName: info.card.name)));
   }
@@ -852,7 +852,7 @@ class _RatingSheet extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: () => _openReviews(context),
                     icon: const Icon(Icons.rate_review_outlined, size: 18),
-                    label: const Text('Sab reviews dekhein'),
+                    label: const Text('See all reviews'),
                   ),
                 ),
               ),

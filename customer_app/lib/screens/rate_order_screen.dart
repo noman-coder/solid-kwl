@@ -11,8 +11,8 @@ import '../widgets/empty_state.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/stars.dart';
 
-/// Order ki rating (Phase C14): store aur (agar tha to) rider ko sitare + chhote tags + comment. Delivered order par, ek dafa.
-/// Pehle de chuke hon to apni rating aur vendor ka jawab (sirf dekhne ke liye). Kamyabi par `true` ke sath wapas.
+/// Order rating (Phase C14): stars + short tags + a comment for the store and (if there was one) the rider. For a delivered order, once only.
+/// If already rated, shows the user's own rating and the vendor's reply (read-only). Returns `true` on success.
 class RateOrderScreen extends StatefulWidget {
   final int orderId;
   final String orderNo;
@@ -22,12 +22,12 @@ class RateOrderScreen extends StatefulWidget {
   State<RateOrderScreen> createState() => _RateOrderScreenState();
 }
 
-const List<String> _goodTags = ['Tez delivery', 'Sahi packing', 'Fresh maal', 'Acha rawayya'];
-const List<String> _badTags = ['Der se aaya', 'Maal kam / kharab', 'Packing kharab', 'Rawayya theek nahi'];
-const List<String> _riderGood = ['Waqt par', 'Acha rawayya', 'Ehtiyat se laya'];
-const List<String> _riderBad = ['Der se aaya', 'Rawayya theek nahi', 'Maal kharab hua'];
+const List<String> _goodTags = ['Fast delivery', 'Good packing', 'Fresh items', 'Good behavior'];
+const List<String> _badTags = ['Arrived late', 'Items missing / damaged', 'Bad packing', 'Poor behavior'];
+const List<String> _riderGood = ['On time', 'Good behavior', 'Handled with care'];
+const List<String> _riderBad = ['Arrived late', 'Poor behavior', 'Items got damaged'];
 
-/// Chune hue tags + likha hua comment ek hi comment mein ("Tez delivery, Sahi packing. Shukriya").
+/// Combines the selected tags + the written comment into one comment ("Fast delivery, Good packing. Thank you").
 String composeComment(Set<String> tags, List<String> order, String text) {
   final picked = [for (final t in order) if (tags.contains(t)) t];
   final body = text.trim();
@@ -87,7 +87,7 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+        _error = ApiException('Something went wrong. Please try again.', 0);
         _loading = false;
       });
     }
@@ -112,7 +112,7 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
         riderComment: composeComment(_riderTags, [..._riderGood, ..._riderBad], _riderText.text),
       );
       if (!mounted) return;
-      AppScope.read(context).say('Rating dene ka shukriya!');
+      AppScope.read(context).say('Thank you for your rating!');
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -121,7 +121,7 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
         return;
       }
       if (e.code == 'already_rated') {
-        // Kisi aur jagah (web) se de di gayi: apni rating dikhao.
+        // Already submitted elsewhere (web): show the existing rating.
         setState(() => _sending = false);
         await _load();
         return;
@@ -134,7 +134,7 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
       if (!mounted) return;
       setState(() {
         _sending = false;
-        _sendError = 'Kuch masla aa gaya. Dobara koshish karein.';
+        _sendError = 'Something went wrong. Please try again.';
       });
     }
   }
@@ -156,11 +156,11 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
     if (e != null) {
       return EmptyState(
         icon: e.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: e.status == 404 ? 'Yeh order nahi mila' : 'Rating nahi khul saki',
+        title: e.status == 404 ? 'Order not found' : 'Could not open rating',
         message: e.message,
         action: e.status == 404
-            ? FilledButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Wapas'))
-            : FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+            ? FilledButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Go back'))
+            : FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     }
     final f = _form!;
@@ -168,15 +168,15 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
     if (!f.canRate) {
       return EmptyState(
         icon: Icons.star_border_rounded,
-        title: 'Abhi rating nahi di ja sakti',
-        message: f.message.isNotEmpty ? f.message : 'Rating deliver hone ke baad dein.',
-        action: FilledButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Wapas')),
+        title: 'Rating is not available yet',
+        message: f.message.isNotEmpty ? f.message : 'Rate after the order is delivered.',
+        action: FilledButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Go back')),
       );
     }
     return _formView(f);
   }
 
-  // ---------------------------------------------------------------- rating dene ka form
+  // ---------------------------------------------------------------- rating form
 
   Widget _formView(OrderRateForm f) {
     return Column(
@@ -188,27 +188,27 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
-                const Text('Order kaisa raha?',
+                const Text('How was your order?',
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kInk)),
                 const SizedBox(height: 4),
-                const Text('Aap ki rating dusre customers ke kaam aati hai. Ek ya dono ko rating de sakte hain.',
+                const Text('Your rating helps other customers. You can rate one or both.',
                     style: TextStyle(color: kMuted, height: 1.3)),
                 const SizedBox(height: 14),
                 if (f.hasStore)
                   _RateCard(
                     icon: Icons.storefront_rounded,
                     title: f.storeName.isNotEmpty ? f.storeName : 'Store',
-                    subtitle: 'Maal aur store ka tajurba',
+                    subtitle: 'Items and store experience',
                     stars: _storeStars,
                     onStars: (v) => setState(() {
-                      if ((_storeStars >= 4) != (v >= 4)) _storeTags.clear(); // tags sitaron ke hisab se badalte hain
+                      if ((_storeStars >= 4) != (v >= 4)) _storeTags.clear(); // tags change with the star rating
                       _storeStars = v;
                     }),
                     tags: _storeStars == 0 ? const [] : (_storeStars >= 4 ? _goodTags : _badTags),
                     picked: _storeTags,
                     onTag: (t) => setState(() => _storeTags.contains(t) ? _storeTags.remove(t) : _storeTags.add(t)),
                     controller: _storeText,
-                    hint: 'Store ke baare mein kuch likhein (zaroori nahi)',
+                    hint: 'Write something about the store (optional)',
                     enabled: !_sending,
                   ),
                 if (f.hasStore && f.hasRider) const SizedBox(height: 12),
@@ -216,7 +216,7 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
                   _RateCard(
                     icon: Icons.delivery_dining_rounded,
                     title: f.riderName.isNotEmpty ? 'Rider: ${f.riderName}' : 'Rider',
-                    subtitle: 'Delivery ka tajurba',
+                    subtitle: 'Delivery experience',
                     stars: _riderStars,
                     onStars: (v) => setState(() {
                       if ((_riderStars >= 4) != (v >= 4)) _riderTags.clear();
@@ -226,7 +226,7 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
                     picked: _riderTags,
                     onTag: (t) => setState(() => _riderTags.contains(t) ? _riderTags.remove(t) : _riderTags.add(t)),
                     controller: _riderText,
-                    hint: 'Rider ke baare mein kuch likhein (zaroori nahi)',
+                    hint: 'Write something about the rider (optional)',
                     enabled: !_sending,
                   ),
                 if (_sendError != null)
@@ -235,7 +235,7 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
                     child: Text(_sendError!, style: TextStyle(color: Colors.red.shade700, fontSize: 13.5)),
                   ),
                 const SizedBox(height: 8),
-                const Text('Rating bhejne ke baad badli nahi ja sakti.',
+                const Text('A rating cannot be changed after it is sent.',
                     style: TextStyle(color: kMuted, fontSize: 12.5)),
               ],
             ),
@@ -253,13 +253,13 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: _sending ? null : () => Navigator.of(context).pop(false),
-                      child: const Text('Baad mein'),
+                      child: const Text('Later'),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 2,
-                    child: BusyButton(label: 'Rating bhejein', busy: _sending, onPressed: _ready ? _submit : null),
+                    child: BusyButton(label: 'Submit rating', busy: _sending, onPressed: _ready ? _submit : null),
                   ),
                 ],
               ),
@@ -270,7 +270,7 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
     );
   }
 
-  // ---------------------------------------------------------------- pehle di hui rating
+  // ---------------------------------------------------------------- previous rating
 
   Widget _readOnly(OrderRateForm f, MyReview r) {
     return ContentWidth(
@@ -278,7 +278,7 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
         children: [
-          const Text('Aap ki rating', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kInk)),
+          const Text('Your rating', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kInk)),
           if (r.createdAt != null)
             Padding(
               padding: const EdgeInsets.only(top: 2),
@@ -464,7 +464,7 @@ class _GivenCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Store ka jawab',
+                  const Text('Store reply',
                       style: TextStyle(fontWeight: FontWeight.w800, color: kGreen, fontSize: 12.5)),
                   const SizedBox(height: 2),
                   Text(reply, style: const TextStyle(color: kInk, height: 1.3)),

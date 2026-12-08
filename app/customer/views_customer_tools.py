@@ -1,13 +1,13 @@
 """
 Customer Tools
 ==============
-Customer ke liye naye kaam:
+New tasks for customers:
 
-- reorder_order    : purana order dobara cart mein ("Dobara order karein")
-- wishlist_toggle  : product ko Favorites mein daalo / nikalo (heart button)
-- wishlist_view    : Favorites ki list, cart mein ek click par add
+- reorder_order    : put an old order into the cart again ("Order again")
+- wishlist_toggle  : add / remove a product in Favorites (heart button)
+- wishlist_view    : list of Favorites, add to cart with one click
 
-Purane views nahi badle. Sirf naya table ShopWishlist (migration 0055).
+Old views are unchanged. Only a new table, ShopWishlist (migration 0055).
 """
 import logging
 
@@ -42,7 +42,7 @@ def _stock_map(product_ids):
 @customer_login_required
 @require_POST
 def reorder_order(request, order_id):
-    """Purane order ka maal (maujooda price aur stock ke hisaab se) cart mein daalo."""
+    """Put the items of an old order into the cart (using the current price and stock)."""
     customer = _customer(request)
     if not customer:
         messages.error(request, 'Yeh feature sirf customers ke liye hai')
@@ -77,7 +77,7 @@ def reorder_order(request, order_id):
         messages.error(request, '❌ Is order ka koi product abhi available nahi hai.')
         return redirect('order_detail_customer', order_id=order.id)
 
-    # Naya cart purane cart ko replace karta hai (ek waqt mein ek hi store)
+    # The new cart replaces the old cart (one store at a time)
     for key in ('buy_now_mode', 'buy_now_product_id', 'buy_now_item'):
         request.session.pop(key, None)
     request.session['cart'] = cart
@@ -149,7 +149,7 @@ def wishlist_view(request):
 
 
 def wishlist_ids(request):
-    """Product-id ka set (heart ko bhara dikhane ke liye). Login na ho to khali."""
+    """Set of product ids (to show the heart as filled). Empty if not logged in."""
     if not request.user.is_authenticated:
         return set()
     customer = _customer(request)

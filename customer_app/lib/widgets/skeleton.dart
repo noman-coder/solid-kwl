@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// Loading ke waqt dhundla (pulse karta) dibba - spinner se behtar lagta hai.
-/// Ek [SkeletonScope] ke andar sab dibbe ek saath pulse karte hain (ek hi animation, kam RAM).
+/// Dimmed (pulsing) box shown while loading - looks better than a spinner.
+/// All boxes inside one [SkeletonScope] pulse together (a single animation, low RAM).
 class SkeletonScope extends StatefulWidget {
   final Widget child;
   const SkeletonScope({super.key, required this.child});
@@ -41,7 +41,7 @@ class _SkeletonShade extends InheritedWidget {
   bool updateShouldNotify(_SkeletonShade old) => old.shade != shade;
 }
 
-/// Dhundla dibba (SkeletonScope ke andar rakhein).
+/// A dimmed box (place it inside a SkeletonScope).
 class SkeletonBox extends StatelessWidget {
   final double? width;
   final double height;
@@ -62,7 +62,7 @@ class SkeletonBox extends StatelessWidget {
   }
 }
 
-/// Card jaisi dhundli list (pehla card thoda bara).
+/// A dimmed card-like list (the first card is slightly larger).
 class SkeletonList extends StatelessWidget {
   final int count;
   final double height;

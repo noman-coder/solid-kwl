@@ -1,24 +1,24 @@
 """
-Customer Android app ki JSON API - Phase C5: Stores list + Store detail.
+Customer Android app JSON API - Phase C5: Stores list + Store detail.
 
-Endpoints (sab `api/customer/...`, guest bhi dekh sakta hai):
+Endpoints (all under `api/customer/...`, guests can see them too):
     GET stores/        ?q=&area=&category=&type=&sort=&open=1&free=1&top=1&new=1&page=&lat=&lng=
-    GET stores/<id>/   ?category=&q=&page=      store ka poora page: info, menu (categories), products
+    GET stores/<id>/   ?category=&q=&page=      full store page: info, menu (categories), products
 
-Logic naya nahi likha, web ka hi reuse hai (views_stores.store_list / store_detail):
+No new logic was written; this reuses the web code (views_stores.store_list / store_detail):
     views_stores        : store_serves_area, STATUS_ORDER, SORTS, CURRENCY
     views_customer_home : _live_stores_qs, resolve_area, _customer_location, _store_json, _product_json (C4)
     views_reviews       : store_rating_map, store_reviews (rating bars)
-    views_extras        : FavoriteStore (dil bhara hai ya nahi)
+    views_extras        : FavoriteStore (whether the heart is filled or not)
     coupons / offers    : available_for_customer, overlay
 
 Rules:
-- Sirf approved stores jin ka koi product live (`is_active` + `approved`) ho (list). Area ke bahar wale stores list mein nahi
-  aate (`outside_count` batata hai). Detail mein area ke bahar ka store khul jata hai magar `serves_area=false` + paigham.
-- Band store: `is_open=false` + `closed_message`; us ke har product par `can_add=false` (app mein 'add' band).
-- Khatam stock: `in_stock=false`, `can_add=false`. Inactive / rejected / pending product kabhi nahi aata.
-- Privacy: store ya customer ki coordinates kabhi wapas nahi aati, sirf "2.3 km".
-- Koi migration nahi.
+- Only approved stores with at least one live product (`is_active` + `approved`) (list). Stores outside the area are not
+  in the list (`outside_count` tells how many). In detail, a store outside the area still opens but with `serves_area=false` + a message.
+- Closed store: `is_open=false` + `closed_message`; every product of it has `can_add=false` ('add' is disabled in the app).
+- Out of stock: `in_stock=false`, `can_add=false`. An inactive / rejected / pending product never appears.
+- Privacy: store or customer coordinates are never returned, only "2.3 km".
+- No migration.
 """
 import logging
 from datetime import timedelta
@@ -39,15 +39,15 @@ from .views_stores import CURRENCY, SORTS, STATUS_ORDER, _live_products, store_s
 
 logger = logging.getLogger(__name__)
 
-LIST_PAGE_SIZE = 20             # stores ki list ka ek page
-LIST_POOL = 300                 # area / filter se pehle kitne stores dekhne hain (web 200 leta hai)
-DETAIL_PAGE_SIZE = 24           # store detail mein products ka ek page (web jitna)
-NEW_STORE_DAYS = 30             # "Naye" filter: itne din ke andar approve hua store
-TOP_RATED_MIN = 4.0             # "Top rated" filter: kam az kam itni rating
-OTHER_CATEGORY = 0              # bina category wale products ka tab
+LIST_PAGE_SIZE = 20             # one page of the store list
+LIST_POOL = 300                 # how many stores to look at before the area / filter (the web uses 200)
+DETAIL_PAGE_SIZE = 24           # one page of products in store detail (same as web)
+NEW_STORE_DAYS = 30             # "New" filter: a store approved within this many days
+TOP_RATED_MIN = 4.0             # "Top rated" filter: at least this rating
+OTHER_CATEGORY = 0              # tab for products without a category
 
 
-# ---------------------------------------------------------------- chhote helpers
+# ---------------------------------------------------------------- small helpers
 
 def _page_number(request):
     try:
@@ -73,7 +73,7 @@ def _is_new(st):
 
 
 def _fmt_time(t):
-    """09:00 -> '9:00 AM' (Windows / Linux dono par chalne wala tareeqa)."""
+    """09:00 -> '9:00 AM' (a way that works on both Windows and Linux)."""
     if not t:
         return ''
     h12 = t.hour % 12 or 12
@@ -87,7 +87,7 @@ def _hours_text(st):
 
 
 def _prepare(stores, ratings=None):
-    """Har store par wohi cheezen lagao jo web store_list lagati hai (.status, rating)."""
+    """Set the same things on each store that the web store_list sets (.status, rating)."""
     ratings = store_rating_map() if ratings is None else ratings
     for st in stores:
         st.status = st.status_label
@@ -98,7 +98,7 @@ def _prepare(stores, ratings=None):
 
 
 def _card_extras(stores):
-    """Sirf us page ke stores ke liye: kitne products + top 3 categories (card ke tags). Do query, N+1 nahi."""
+    """Only for the stores on that page: product count + top 3 categories (card tags). Two queries, no N+1."""
     ids = [st.vendor_id for st in stores]
     if not ids:
         return {}, {}
@@ -135,7 +135,7 @@ def _sort_keys():
 
 @customer_api_optional(['GET'])
 def api_stores(request, profile):
-    """Stores ki list: search, filters (Khula / Top rated / Free delivery / Naye / type / category), sort, page."""
+    """Store list: search, filters (Open / Top rated / Free delivery / New / type / category), sort, page."""
     area, source = resolve_area(request, profile)
     loc = _customer_location(request, profile)
 
@@ -152,7 +152,7 @@ def api_stores(request, profile):
     live = _live_products()
     base = _live_stores_qs()
 
-    # Store types (Restaurants, Grocery...): har type mein kitne stores (filter se pehle, web jaisa)
+    # Store types (Restaurants, Grocery...): number of stores per type (before the filter, like the web)
     type_counts = dict(base.exclude(store_category__isnull=True).values('store_category')
                        .annotate(n=Count('id')).values_list('store_category', 'n'))
     store_types = [{'id': t.id, 'name': t.name, 'icon': t.icon, 'count': type_counts[t.id]}
@@ -188,7 +188,7 @@ def api_stores(request, profile):
         outside = len(stores) - len(inside)
         stores = inside
 
-    stores.sort(key=_sort_keys()[sort])        # khule pehle, band aakhir mein (har sort ke andar)
+    stores.sort(key=_sort_keys()[sort])        # open first, closed last (within every sort)
 
     total = len(stores)
     page = _page_number(request)
@@ -223,7 +223,7 @@ def api_stores(request, profile):
 # ---------------------------------------------------------------- GET stores/<id>/
 
 def _store_product_json(p, vp):
-    """Store ke product ka card: Home wala product json + category, chhota description, stock, 'add' ho sakta hai ya nahi."""
+    """Product card of a store: the Home product json + category, short description, stock, and whether it can be added."""
     j = _product_json(p, vp)
     stock = int(getattr(p, 'total_stock', 0) or 0)
     desc = (p.description or '').strip()
@@ -238,7 +238,7 @@ def _store_product_json(p, vp):
 
 
 def _detail_json(st, loc, area, profile, ratings_summary):
-    """Store ki info (cover, timing, fee, rating, coupons, favorite...). Coordinates nahi."""
+    """Store info (cover, timing, fee, rating, coupons, favorite...). No coordinates."""
     st.status = st.status_label
     st.rating_avg = ratings_summary['avg']
     st.rating_count = ratings_summary['count']
@@ -265,23 +265,23 @@ def _detail_json(st, loc, area, profile, ratings_summary):
         'status_text': STATUS_TEXT.get(st.status, ''),
         'is_new': _is_new(st),
         'serves_area': serves,
-        'area_message': '' if serves else f'{st.business_name} {area} mein deliver nahi karta.',
+        'area_message': '' if serves else f'{st.business_name} does not deliver to {area}.',
         'is_favorite': favorite,
         'coupons': coupons,
         'currency': CURRENCY,
         'share_path': f'/shop/stores/{st.pk}/',
-        'share_text': f'{st.business_name} par order karein',
+        'share_text': f'Order from {st.business_name}',
     })
     return j
 
 
 @customer_api_optional(['GET'])
 def api_store_detail(request, profile, pk):
-    """Ek store ka poora page. Approved na ho / na mile to 404 (JSON)."""
+    """Full page of one store. 404 (JSON) if not approved / not found."""
     store = (VendorProfile.objects.select_related('vendor', 'store_category')
              .filter(pk=pk, is_approved=True).first())
     if store is None:
-        return _err('Yeh store nahi mila.', 404, code='not_found')
+        return _err('Store not found.', 404, code='not_found')
 
     area, _src = resolve_area(request, profile)
     loc = _customer_location(request, profile)
@@ -294,7 +294,7 @@ def api_store_detail(request, profile, pk):
         cid = row['category_id']
         menu.append({'id': cid if cid else OTHER_CATEGORY, 'name': row['category__name'] or 'Doosra',
                      'count': row['n']})
-    # bina category wale (NULL) aakhir mein
+    # products without a category (NULL) last
     menu.sort(key=lambda m: (m['id'] == OTHER_CATEGORY, m['name'].lower()))
 
     qs = _with_stock(base).select_related('category', 'unit')
@@ -312,7 +312,7 @@ def api_store_detail(request, profile, pk):
     items = list(qs[start:start + DETAIL_PAGE_SIZE])
     vendor_offers.overlay(items)
 
-    reviews = store_reviews(store.vendor, limit=0)          # sirf rating + bars (list C14 mein)
+    reviews = store_reviews(store.vendor, limit=0)          # rating + bars only (the list is in C14)
     summary = reviews['summary']
     info = _detail_json(store, loc, area, profile, summary)
     info['rating_bars'] = reviews['bars']

@@ -1,8 +1,8 @@
 """
-Phase C2 tests: customer push (token API, logout / password reset par token hatna, order status alerts, test command).
+Phase C2 tests: customer push (token API, token removal on logout / password reset, order status alerts, test command).
 
 Run:  python manage.py test app.tests_customer_push -v 2
-Asli FCM ko koi call nahi jati: customer_push.push_async (ya rider_push.send_to_tokens) mock hota hai.
+No real FCM calls: customer_push.push_async (or rider_push.send_to_tokens) is mocked.
 """
 import json
 from io import StringIO
@@ -36,12 +36,12 @@ class CustomerPushBase(TestCase):
         self.a = make_customer('Ali', PHONE_A)
         self.b = make_customer('Bilal', PHONE_B)
         self.wh = Warehouse.objects.create(name='Main')
-        self.shop = make_vendor('Shop One', '03007777777')       # store_name() ko VendorProfile chahiye
+        self.shop = make_vendor('Shop One', '03007777777')       # store_name() needs a VendorProfile
         self.vendor = self.shop.vendor
         self.n = 0
-        # FCM "set hai" maano, par bhejna mock. Rider / vendor push kabhi asal thread / FCM na chalayen.
+        # Treat FCM as configured but mock sending. Rider / vendor push must never use a real thread / FCM.
         mock.patch('app.rider_push._service_account', return_value=FCM_OK).start()
-        self.real_push_async = customer_push.push_async          # asal function (mock se pehle)
+        self.real_push_async = customer_push.push_async          # real function (before the mock)
         self.push = mock.patch('app.customer_push.push_async').start()
         mock.patch('app.rider_push.push_async').start()
         mock.patch('app.vendor_push.push_async').start()
@@ -59,7 +59,7 @@ class CustomerPushBase(TestCase):
         return RiderProfile.objects.create(user=u, name=name, phone=phone, is_online=True)
 
     def _change(self, order, status, **fields):
-        """Status badlo aur commit ke callbacks chalao (jaise asal mein commit ke baad chalte hain)."""
+        """Change status and run the commit callbacks (as they run after a real commit)."""
         with self.captureOnCommitCallbacks(execute=True):
             order.status = status
             for k, v in fields.items():
@@ -129,7 +129,7 @@ class PushTokenApiTests(CustomerPushBase):
 
     def test_token_moves_to_other_customer_on_same_phone(self):
         self.reg(profile=self.a)
-        self.reg(profile=self.b)                       # Bilal ne usi phone par login kiya
+        self.reg(profile=self.b)                       # Bilal logged in on the same phone
         t = CustomerPushToken.objects.get()
         self.assertEqual(t.customer_id, self.b.customer_id)
         self.assertEqual(customer_push.tokens_for(self.a), [])
@@ -141,7 +141,7 @@ class PushTokenApiTests(CustomerPushBase):
             self.assertEqual(self.reg(token=t).status_code, 200)
         left = set(CustomerPushToken.objects.filter(customer=self.a.customer).values_list('token', flat=True))
         self.assertEqual(len(left), api.MAX_PUSH_TOKENS)
-        self.assertNotIn(toks[0], left)               # sab se purana gaya
+        self.assertNotIn(toks[0], left)               # the oldest one was removed
         self.assertIn(toks[-1], left)
 
     def test_limit_is_per_customer(self):
@@ -184,7 +184,7 @@ class LogoutAndResetTests(CustomerPushBase):
         self.assertEqual(CustomerPushToken.objects.count(), 3)
 
     def test_cannot_remove_other_customers_token(self):
-        self.post('customer_api_logout', {'push_token': TOK3}, self.a)       # Ali, Bilal ka token bhej raha hai
+        self.post('customer_api_logout', {'push_token': TOK3}, self.a)       # Ali is sending Bilal's token
         self.assertTrue(CustomerPushToken.objects.filter(token=TOK3, customer=self.b.customer).exists())
 
     def test_password_reset_removes_all_push_tokens_of_that_customer(self):
@@ -194,7 +194,7 @@ class LogoutAndResetTests(CustomerPushBase):
         r = self.post('customer_api_reset_password',
                       {'phone': PHONE_A, 'code': code, 'password': NEW_PW, 'confirm_password': NEW_PW})
         self.assertEqual(r.status_code, 200, r.content)
-        self.assertEqual(set(CustomerPushToken.objects.values_list('token', flat=True)), {TOK3})   # Bilal ka rehta hai
+        self.assertEqual(set(CustomerPushToken.objects.values_list('token', flat=True)), {TOK3})   # Bilal's stays
 
     def test_failed_reset_keeps_tokens(self):
         self.post('customer_api_forgot_password', {'phone': PHONE_A})
@@ -274,7 +274,7 @@ class NotifyCustomerTests(CustomerPushBase):
     def test_real_push_async_starts_background_thread_when_configured(self):
         with mock.patch('app.customer_push.threading.Thread') as th:
             self.real_push_async([TOK1], 'T', 'B', data={'type': 'x'}, channel_id='order_updates')
-            self.real_push_async([], 'T', 'B')                  # khali tokens: thread nahi
+            self.real_push_async([], 'T', 'B')                  # empty tokens: no thread
         self.assertEqual(th.call_count, 1)
         th.return_value.start.assert_called_once()
         self.assertTrue(th.call_args.kwargs['daemon'])
@@ -303,7 +303,7 @@ class OrderEventTests(CustomerPushBase):
         o = self._order()
         self._change(o, 'confirmed', prep_minutes=25)
         title, body = self.assertOnePush('order_accepted', o)
-        self.assertIn('qubool', title)
+        self.assertIn('accepted', title)
         self.assertIn('Shop One', body)
         self.assertIn('25 minute', body)
 
@@ -311,7 +311,7 @@ class OrderEventTests(CustomerPushBase):
         o = self._order()
         self._change(o, 'cancelled', reject_reason='Stock khatam')
         title, body = self.assertOnePush('order_rejected', o)
-        self.assertIn('qubool nahi', title)
+        self.assertIn('not accepted', title)
         self.assertIn('Stock khatam', body)
 
     def test_cancel_without_reason(self):
@@ -324,7 +324,7 @@ class OrderEventTests(CustomerPushBase):
         o = self._order(status='confirmed')
         self._change(o, 'ready')
         title, body = self.assertOnePush('order_ready', o)
-        self.assertIn('tayyar', title)
+        self.assertIn('is ready', title)
         self.assertIn('Rider', body)
 
     def test_ready_for_pickup(self):
@@ -332,19 +332,19 @@ class OrderEventTests(CustomerPushBase):
         DeliveryInfo.objects.create(sale_order=o, delivery_type='customer_pickup', status='pending')
         self._change(o, 'ready')
         _title, body = self.assertOnePush('order_ready', o)
-        self.assertIn('le jayein', body)
+        self.assertIn('pick up your order', body)
 
     def test_delivered(self):
         o = self._order(status='ready')
         self._change(o, 'delivered')
         title, _body = self.assertOnePush('order_delivered', o)
-        self.assertIn('pahunch', title)
+        self.assertIn('delivered', title)
 
     def test_other_customer_gets_nothing(self):
         o = self._order(profile=self.b, status='pending')
         self._change(o, 'confirmed')
         self.assertEqual(self.push.call_count, 1)
-        self.assertEqual(self.sent()[0], [TOK2])           # sirf Bilal ko, Ali ko nahi
+        self.assertEqual(self.sent()[0], [TOK2])           # only Bilal, not Ali
 
     def test_statuses_without_push(self):
         o = self._order()
@@ -368,7 +368,7 @@ class OrderEventTests(CustomerPushBase):
         o = self._order()
         self._change(o, 'confirmed')
         self._change(o, 'processing')
-        self._change(o, 'confirmed')                       # dobara confirmed: wohi khabar dobara nahi
+        self._change(o, 'confirmed')                       # confirmed again: no repeat notification
         self.assertEqual(self.push.call_count, 1)
 
     def test_status_flow_pushes_each_step_once(self):
@@ -383,7 +383,7 @@ class OrderEventTests(CustomerPushBase):
         with self.captureOnCommitCallbacks(execute=False) as cbs:
             o.status = 'confirmed'
             o.save()
-        self.assertEqual(self.push.call_count, 0)           # abhi commit nahi hua
+        self.assertEqual(self.push.call_count, 0)           # not committed yet
         for cb in cbs:
             cb()
         self.assertEqual(self.push.call_count, 1)
@@ -397,7 +397,7 @@ class OrderEventTests(CustomerPushBase):
     def test_push_failure_does_not_stop_status_change(self):
         o = self._order()
         self.push.side_effect = RuntimeError('FCM down')
-        self._change(o, 'confirmed')                        # exception nahi aani chahiye
+        self._change(o, 'confirmed')                        # must not raise
         o.refresh_from_db()
         self.assertEqual(o.status, 'confirmed')
 
@@ -503,7 +503,7 @@ class DeliveryEventTests(CustomerPushBase):
     def test_other_customers_delivery_does_not_reach_ali(self):
         o = self._order(profile=self.b, status='ready')
         self._assign(o, self.r1)
-        self.assertEqual(self.push.call_count, 0)           # Bilal ka koi token nahi
+        self.assertEqual(self.push.call_count, 0)           # Bilal has no token
 
     def test_delivery_hook_error_does_not_stop_save(self):
         o = self._order(status='ready')

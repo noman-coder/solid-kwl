@@ -8,15 +8,15 @@ import '../theme.dart';
 
 enum FavKind { product, store }
 
-/// Dil ka rang (pasandida).
+/// Heart color (favorite).
 const Color kHeart = Color(0xFFE11D48);
 
-/// Dil ka button style: card ke kone par chhota (`badge`), Store page ke upar gol (`round`, baqi buttons jaisa),
-/// ya AppBar ka saada icon (`plain`).
+/// Heart button style: small on a card corner (`badge`), round on the Store page (`round`, like the other buttons),
+/// or a plain AppBar icon (`plain`).
 enum FavStyle { badge, round, plain }
 
-/// Dil dabane par: login na ho to login ka prompt; warna pasandida mein daalo / nikalo (foran badalta hai, server ghalti
-/// de to wapas). Nikalne par 'Wapas' (undo) ka option. `onChanged` kamyab badlav (daalna / nikalna / undo) par bulata hai.
+/// On tap: if not logged in, shows the login prompt; otherwise adds to / removes from favorites (changes instantly; reverts if the server
+/// returns an error). Removing offers 'Undo'. `onChanged` is called on a successful change (add / remove / undo).
 Future<void> toggleFavorite(
   BuildContext context, {
   required FavKind kind,
@@ -37,20 +37,20 @@ Future<void> toggleFavorite(
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Login zaroori hai'),
+        title: const Text('Log in required'),
         content: Text(kind == FavKind.product
-            ? 'Pasandida products save karne ke liye pehle login karein.'
-            : 'Pasandida stores save karne ke liye pehle login karein.'),
+            ? 'Please log in first to save favorite products.'
+            : 'Please log in first to save favorite stores.'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Baad mein')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Login karein')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Later')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Log in')),
         ],
       ),
     );
     if (go != true || !context.mounted) return;
     final ok = await ensureLoggedIn(context);
     if (!ok) return;
-    want = true; // login ke baad wohi cheez pasandida mein daalni thi
+    want = true; // after login, the same item should be added to favorites
   }
 
   final out = await apply(want);
@@ -69,7 +69,7 @@ Future<void> toggleFavorite(
     messenger.showSnackBar(SnackBar(
       content: Text(name.isEmpty ? out.message : '$name - ${out.message}', maxLines: 2, overflow: TextOverflow.ellipsis),
       action: SnackBarAction(
-        label: 'Wapas',
+        label: 'Undo',
         textColor: kOrangeSoft,
         onPressed: () async {
           final back = await apply(true);
@@ -80,7 +80,7 @@ Future<void> toggleFavorite(
   }
 }
 
-/// Product ya store ka dil. Halat `AppState.favorites` se aati hai (sab jagah ek jaisi).
+/// Heart for a product or store. The state comes from `AppState.favorites` (the same everywhere).
 class FavHeart extends StatelessWidget {
   final FavKind kind;
   final int id;
@@ -106,7 +106,7 @@ class FavHeart extends StatelessWidget {
       size: style == FavStyle.badge ? 18 : 22,
       color: saved ? kHeart : (style == FavStyle.plain ? null : kInk),
     );
-    final tip = saved ? 'Pasandida se hatayein' : 'Pasandida mein daalein';
+    final tip = saved ? 'Remove from favorites' : 'Add to favorites';
     void tap() => toggleFavorite(context, kind: kind, id: id, name: name, onChanged: onChanged);
 
     switch (style) {
@@ -123,7 +123,7 @@ class FavHeart extends StatelessWidget {
           ),
         );
       case FavStyle.badge:
-        // dikhne mein 30, dabane ka hissa 40 (angootha aaram se lage)
+        // looks 30, tap area 40 (comfortable for the thumb)
         return Semantics(
           button: true,
           label: tip,

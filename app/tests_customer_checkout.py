@@ -3,7 +3,7 @@ Phase C8-A tests: api/customer/checkout/, coupon/apply/, coupon/remove/, orders/
 
 Run:  python manage.py test app.tests_customer_checkout -v 2
 
-Cache locmem par override hai (Redis ki zaroorat nahi). Migration 0068 (CustomerOrderKey) chahiye.
+Cache is overridden with locmem (no Redis needed). Needs migration 0068 (CustomerOrderKey).
 """
 from decimal import Decimal
 
@@ -61,7 +61,7 @@ class CheckoutSummaryTests(CheckoutBase):
     def test_empty_cart(self):
         c = self.checkout().json()['checkout']
         self.assertFalse(c['can_place'])
-        self.assertEqual(c['message'], 'Cart khali hai')
+        self.assertEqual(c['message'], 'Your cart is empty')
         self.assertEqual(c['bill']['total'], 0)
 
     def test_summary_shape_and_total(self):
@@ -96,7 +96,7 @@ class CheckoutSummaryTests(CheckoutBase):
     def test_unknown_delivery_type_falls_back(self):
         self.fill()
         c = self.checkout(delivery_type='express').json()['checkout']
-        self.assertEqual(c['delivery']['selected'], 'standard')      # vendor store: sirf standard
+        self.assertEqual(c['delivery']['selected'], 'standard')      # vendor store: standard only
 
     def test_cart_issue_blocks_place(self):
         self.fill(2)
@@ -358,7 +358,7 @@ class PlaceOrderTests(CheckoutBase):
         self.fill(2)
         self.coupon()
         self.assertEqual(self.place(coupon='SAVE10').status_code, 201)
-        SaleOrder.objects.filter(customer=self.a.customer).update(status='delivered')   # 30s rule se bacho
+        SaleOrder.objects.filter(customer=self.a.customer).update(status='delivered')   # avoid the 30s rule
         self.fill(2)
         r = self.place(coupon='SAVE10')
         self.assertEqual(r.status_code, 409)

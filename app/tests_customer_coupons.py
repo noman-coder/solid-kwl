@@ -1,9 +1,9 @@
 """
-Phase C13 tests: api/customer/coupons/ aur api/customer/offers/.
+Phase C13 tests: api/customer/coupons/ and api/customer/offers/.
 
 Run:  python manage.py test app.tests_customer_coupons -v 2
 
-Cache locmem par override hai (Redis ki zaroorat nahi). Koi migration nahi (maujooda tables).
+Cache is overridden with locmem (no Redis needed). No migration (existing tables).
 """
 from datetime import timedelta
 from decimal import Decimal
@@ -28,7 +28,7 @@ def codes(resp):
 
 
 class CouponBase(CheckoutBase):
-    """CheckoutBase: ek store 'Shop' (fee 50), product Cola Rs.100, customer A / B ke token (self.ta / self.tb)."""
+    """CheckoutBase: one store 'Shop' (fee 50), product Cola Rs.100, tokens for customers A / B (self.ta / self.tb)."""
 
     def mk(self, code, **kw):
         vals = dict(code=code, discount_type=Coupon.TYPE_PERCENT, value=D('10'), per_customer_limit=1)
@@ -39,7 +39,7 @@ class CouponBase(CheckoutBase):
         return self.get(COUPONS, token=token or self.ta, tab=tab, **params)
 
     def use(self, coupon, customer, status='pending', amount='10'):
-        """Coupon ka istemal likho (order seedha bana kar, checkout chalaye baghair)."""
+        """Record a coupon use (create the order directly, without running checkout)."""
         n = SaleOrder.objects.count() + 1
         order = SaleOrder.objects.create(order_no=f'T{n:05d}', customer=customer, status=status, warehouse=_wh())
         return CouponRedemption.objects.create(coupon=coupon, customer=customer, sale_order=order,
@@ -81,8 +81,8 @@ class AvailableTests(CouponBase):
         self.assertEqual(it['scope'], 'shop')
         joined = ' | '.join(it['terms'])
         self.assertIn('300', joined)
-        self.assertIn('pehle order', joined)
-        self.assertNotIn('usable', it)              # for_cart nahi bheja
+        self.assertIn('First order only', joined)
+        self.assertNotIn('usable', it)              # for_cart not sent
 
     def test_unknown_tab_falls_back_to_available(self):
         self.mk('A1')
@@ -103,7 +103,7 @@ class AvailableTests(CouponBase):
         self.mk('OPEN')
         self.use(c, self.a.customer)
         self.assertEqual(codes(self.list()), ['OPEN'])
-        # B ko abhi bhi dikhta hai
+        # B can still see it
         self.assertIn('ONCE', codes(self.list(token=self.tb)))
 
     def test_cancelled_order_gives_coupon_back(self):
@@ -164,7 +164,7 @@ class ForCartTests(CouponBase):
         self.assertFalse(by['BIGMIN']['usable'])
         self.assertIn('1,000', by['BIGMIN']['reason'])
         self.assertEqual(by['BIGMIN']['saving'], 0)
-        self.assertEqual([i['code'] for i in d['items']], ['FLAT50', 'TENOFF', 'BIGMIN'])    # bachat ke hisab se
+        self.assertEqual([i['code'] for i in d['items']], ['FLAT50', 'TENOFF', 'BIGMIN'])    # ordered by saving
 
     def test_other_store_coupon_blocked(self):
         vp2, _ = make_store('Other')
@@ -211,7 +211,7 @@ class UsedTests(CouponBase):
         self.use(c, self.a.customer, status='cancelled')
         it = self.list('used').json()['items'][0]
         self.assertTrue(it['cancelled'])
-        self.assertIn('wapis', it['note'])
+        self.assertIn('returned', it['note'])
 
     def test_free_delivery_saving_counts_waived(self):
         c = self.mk('FREEDEL', discount_type=Coupon.TYPE_FREE_DELIVERY, value=D('0'))
@@ -307,11 +307,11 @@ class OffersTests(HomeBase):
     def test_only_live_offers(self):
         for p in (self.p, self.p2):
             self.stock(p)
-        self.offer(self.vp, self.p, end=-1)                         # khatam
-        self.offer(self.vp2, self.p2, start=2, end=6)               # abhi shuru nahi
+        self.offer(self.vp, self.p, end=-1)                         # ended
+        self.offer(self.vp2, self.p2, start=2, end=6)               # not started yet
         self.assertEqual(self.get(OFFERS).json()['items'], [])
         ProductOffer.objects.all().delete()
-        self.offer(self.vp, self.p, is_active=False)                # vendor ne band kiya
+        self.offer(self.vp, self.p, is_active=False)                # vendor switched it off
         self.assertEqual(self.get(OFFERS).json()['items'], [])
 
     def test_unapproved_or_inactive_product_never_shows(self):
@@ -341,7 +341,7 @@ class OffersTests(HomeBase):
         Product.objects.filter(pk=self.p.pk).update(discount_percentage=D('25'))
         self.offer(self.vp, self.p, '20')
         it = self.get(OFFERS).json()['items'][0]
-        self.assertEqual(it['price'], 75.0)                  # bara discount (25%), jama nahi
+        self.assertEqual(it['price'], 75.0)                  # larger discount (25%), no stacking
 
     def test_store_filter_and_facets(self):
         for p in (self.p, self.p2):
@@ -353,7 +353,7 @@ class OffersTests(HomeBase):
         self.assertEqual({s['name']: s['count'] for s in d['stores']}, {'Shop A': 1, 'Shop B': 1})
         d = self.get(OFFERS, store=self.vp2.pk).json()
         self.assertEqual([i['store_name'] for i in d['items']], ['Shop B'])
-        self.assertEqual(len(d['stores']), 2)                # chips filter ke baad bhi poori rehti hain
+        self.assertEqual(len(d['stores']), 2)                # chips stay complete after filtering
         self.assertEqual(d['store'], self.vp2.pk)
 
     def test_area_filter(self):
@@ -369,7 +369,7 @@ class OffersTests(HomeBase):
         self.assertEqual(d['total'], 2)
 
     def test_out_of_stock_shown_last_and_cannot_add(self):
-        self.offer(self.vp, self.p, '50')                    # bara offer, magar stock nahi
+        self.offer(self.vp, self.p, '50')                    # bigger offer, but no stock
         self.stock(self.p2)
         self.offer(self.vp2, self.p2, '10')
         items = self.get(OFFERS).json()['items']

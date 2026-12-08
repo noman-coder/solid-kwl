@@ -2,10 +2,10 @@ import '../utils.dart';
 import 'home.dart';
 import 'stores.dart';
 
-/// Server ke `api/customer/products/`, `products/{id}/` aur `search/suggest/` jawab ke hisse (Phase C6).
-/// Sab fields safe parse hote hain (null / ghalat type par crash nahi).
+/// Parts of the server's `api/customer/products/`, `products/{id}/` and `search/suggest/` responses (Phase C6).
+/// All fields are parsed safely (no crash on null / wrong type).
 
-/// List / grid ka product: Home wala card + category, brand, stock, 'add' ho sakta hai ya nahi.
+/// List / grid product: the Home card plus category, brand, stock, and whether it can be added.
 class ProductItem {
   final ProductCard card;
   final int categoryId;
@@ -33,10 +33,10 @@ class ProductItem {
       );
 }
 
-/// Search / filter sheet ki shartein (app jo bhejti hai wahi server wapas batata hai).
+/// Search / filter sheet conditions (the server echoes back what the app sends).
 class ProductQuery {
   final String q;
-  final String sort; // '' = server ka default
+  final String sort; // '' = server default
   final int? category;
   final int? store;
   final double? priceMin;
@@ -53,10 +53,10 @@ class ProductQuery {
     this.inStock = false,
   });
 
-  /// Koi filter laga hai? (search lafz aur sort filter nahi hain)
+  /// Is any filter applied? (the search term and sort are not filters)
   bool get hasFilters => category != null || store != null || priceMin != null || priceMax != null || inStock;
 
-  /// Filter sheet mein dikhne wale filters ki ginti (badge ke liye).
+  /// Number of filters shown in the filter sheet (for the badge).
   int get filterCount =>
       (category != null ? 1 : 0) + (priceMin != null || priceMax != null ? 1 : 0) + (inStock ? 1 : 0);
 
@@ -146,7 +146,7 @@ class ProductImage {
   }
 }
 
-/// Product page par store ka chhota card.
+/// Small store card on the product page.
 class ProductStoreBox {
   final int id;
   final String name;
@@ -252,7 +252,7 @@ class ProductDetailData {
   }
 }
 
-/// Typing ke waqt ki suggestions.
+/// Suggestions shown while typing.
 class SuggestProduct {
   final int id;
   final String name;

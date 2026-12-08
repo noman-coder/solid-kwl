@@ -11,9 +11,9 @@ import '../widgets/auth_scaffold.dart';
 import '../widgets/busy_button.dart';
 import '../widgets/notice_card.dart';
 
-/// Phone / order verify: server email par 6-digit OTP bhejta hai (5 minute valid), yahan likhein.
-/// Register ke baad (`skippable: true`, "Baad mein" ka button) aur checkout (Phase C8) mein yahi screen chalegi.
-/// Kamyab (ya OTP ki zaroorat hi na ho) to `Navigator.pop(true)`.
+/// Phone / order verification: the server emails a 6-digit OTP (valid for 5 minutes); enter it here.
+/// This same screen is used after register (`skippable: true`, with a "Later" button) and in checkout (Phase C8).
+/// On success (or if no OTP is needed) it calls `Navigator.pop(true)`.
 class OtpScreen extends StatefulWidget {
   final bool skippable;
   const OtpScreen({super.key, this.skippable = false});
@@ -24,9 +24,9 @@ class OtpScreen extends StatefulWidget {
 class _OtpScreenState extends State<OtpScreen> {
   final _code = TextEditingController();
   Timer? _timer;
-  bool _sending = true; // screen khulte hi OTP bheja jata hai
+  bool _sending = true; // the OTP is sent as soon as the screen opens
   bool _verifying = false;
-  bool _skipOtp = false; // bharosay-mand customer: OTP ki zaroorat nahi
+  bool _skipOtp = false; // trusted customer: no OTP needed
   bool _done = false;
   int _cooldown = 0;
   String? _info;
@@ -36,7 +36,7 @@ class _OtpScreenState extends State<OtpScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _send(); // screen khulte hi OTP bhejo
+      if (mounted) _send(); // send the OTP as soon as the screen opens
     });
   }
 
@@ -101,7 +101,7 @@ class _OtpScreenState extends State<OtpScreen> {
     if (_verifying) return;
     final code = _code.text.trim();
     if (code.length != 6) {
-      setState(() => _error = '6-digit OTP likhein');
+      setState(() => _error = 'Enter the 6-digit OTP');
       return;
     }
     FocusScope.of(context).unfocus();
@@ -116,7 +116,7 @@ class _OtpScreenState extends State<OtpScreen> {
       setState(() {
         _done = true;
         _verifying = false;
-        _info = 'Verify ho gaya. Shukriya!';
+        _info = 'Verified. Thank you!';
       });
       return;
     } on ApiException catch (e) {
@@ -129,15 +129,15 @@ class _OtpScreenState extends State<OtpScreen> {
   Widget build(BuildContext context) {
     final finished = _done || _skipOtp;
     return AuthScaffold(
-      appBarTitle: 'Verify karein',
+      appBarTitle: 'Verify',
       showLogo: false,
-      title: finished ? 'Sab theek hai' : 'OTP likhein',
-      subtitle: finished ? null : '6-digit code email par bheja gaya hai (5 minute valid)',
+      title: finished ? 'All set' : 'Enter OTP',
+      subtitle: finished ? null : 'A 6-digit code has been sent to your email (valid for 5 minutes)',
       children: [
         if (_sending && !finished) ...[
           const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator())),
           const SizedBox(height: 8),
-          const Text('OTP bheja ja raha hai...', textAlign: TextAlign.center, style: TextStyle(color: kMuted)),
+          const Text('Sending OTP...', textAlign: TextAlign.center, style: TextStyle(color: kMuted)),
         ] else if (finished) ...[
           Center(
             child: CircleAvatar(
@@ -149,7 +149,7 @@ class _OtpScreenState extends State<OtpScreen> {
           const SizedBox(height: 16),
           if (_info != null) NoticeCard(text: _info!, level: NoticeLevel.success),
           const SizedBox(height: 18),
-          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Aage barhein')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Continue')),
         ] else ...[
           if (_info != null) ...[
             NoticeCard(text: _info!, level: NoticeLevel.info),
@@ -175,16 +175,16 @@ class _OtpScreenState extends State<OtpScreen> {
             NoticeCard(text: _error!, level: NoticeLevel.error),
             const SizedBox(height: 12),
           ],
-          BusyButton(label: 'Verify karein', busy: _verifying, onPressed: _verify),
+          BusyButton(label: 'Verify', busy: _verifying, onPressed: _verify),
           const SizedBox(height: 8),
           TextButton(
             onPressed: (_cooldown > 0 || _verifying) ? null : _send,
-            child: Text(_cooldown > 0 ? 'Dobara bhejein ($_cooldown sec)' : 'Code dobara bhejein'),
+            child: Text(_cooldown > 0 ? 'Resend in $_cooldown sec' : 'Resend code'),
           ),
           if (widget.skippable)
             TextButton(
               onPressed: _verifying ? null : () => Navigator.of(context).pop(false),
-              child: const Text('Baad mein'),
+              child: const Text('Later'),
             ),
         ],
       ],

@@ -1,9 +1,9 @@
 """
-Phase V17: list wali screens ke liye chhoti (thumbnail) tasveer.
+Phase V17: small (thumbnail) images for list screens.
 
-App ki lists (products / offers) mein poori bari photo mangwane se data aur memory zaya hoti hai. Yahan se chhoti JPEG milti hai
-(`media/thumbs/<size>/...`). Asli photo kabhi nahi badalti. Sirf local file storage par; Cloudinary jaisi storage par ya
-koi bhi masla ho to asli photo ka link hi wapas aata hai (kabhi crash nahi).
+Fetching full photos in app lists (products / offers) wastes data and memory. This serves small JPEGs
+(`media/thumbs/<size>/...`). The original photo is never changed. Local file storage only; on storage like
+Cloudinary, or on any problem, the original photo link is returned (never crashes).
 """
 import hashlib
 import logging
@@ -13,12 +13,12 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-THUMB_SIZE = 360          # pixel (lambi taraf)
+THUMB_SIZE = 360          # pixels (long side)
 THUMB_QUALITY = 78
 
 
 def thumb_url(field, size=THUMB_SIZE):
-    """ImageField -> chhoti photo ka link (na ho sake to asli ka link, photo na ho to None)."""
+    """ImageField -> small photo link (original link if not possible, None if no photo)."""
     if not field:
         return None
     try:
@@ -26,7 +26,7 @@ def thumb_url(field, size=THUMB_SIZE):
     except ValueError:
         return None
     try:
-        src = field.path                       # cloud storage par NotImplementedError -> asli link
+        src = field.path                       # NotImplementedError on cloud storage -> original link
         if not os.path.isfile(src):
             return original
         key = hashlib.sha1(field.name.encode('utf-8')).hexdigest()[:20]
@@ -49,6 +49,6 @@ def thumb_url(field, size=THUMB_SIZE):
                 im.save(tmp, 'JPEG', quality=THUMB_QUALITY, optimize=True)
             os.replace(tmp, dst)
         return settings.MEDIA_URL.rstrip('/') + '/' + rel
-    except Exception:                         # NotImplementedError, kharab photo, permission ... - asli link chalega
+    except Exception:                         # NotImplementedError, bad photo, permission ... - original link is used
         logger.debug('thumb fallback for %s', getattr(field, 'name', ''), exc_info=True)
         return original

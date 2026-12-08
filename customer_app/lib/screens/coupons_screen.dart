@@ -11,8 +11,8 @@ import '../widgets/skeleton.dart';
 import 'login.dart';
 import 'order_detail.dart';
 
-/// Mere coupons (Phase C13): teen tab - Available / Used / Expired. Account aur Home se khulta hai.
-/// Pull-to-refresh, skeleton, error + retry, khali halat, scroll par agla page. Guest ko login ka prompt.
+/// My coupons (Phase C13): three tabs - Available / Used / Expired. Opened from Account and Home.
+/// Pull-to-refresh, skeleton, error + retry, empty state, next page on scroll. Guests get a login prompt.
 class CouponsScreen extends StatefulWidget {
   const CouponsScreen({super.key});
 
@@ -39,15 +39,15 @@ class _CouponsScreenState extends State<CouponsScreen> {
     final state = AppScope.of(context);
     if (!state.loggedIn) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Mere coupons')),
+        appBar: AppBar(title: const Text('My coupons')),
         body: EmptyState(
           icon: Icons.local_offer_outlined,
-          title: 'Login karein',
-          message: 'Apne coupons dekhne ke liye account mein login karein.',
+          title: 'Log in',
+          message: 'Log in to your account to see your coupons.',
           action: FilledButton(
             onPressed: () => Navigator.of(context)
                 .push<bool>(MaterialPageRoute<bool>(builder: (_) => const LoginScreen())),
-            child: const Text('Login'),
+            child: const Text('Log in'),
           ),
         ),
       );
@@ -56,7 +56,7 @@ class _CouponsScreenState extends State<CouponsScreen> {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Mere coupons'),
+          title: const Text('My coupons'),
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(kTextTabBarHeight),
             child: ValueListenableBuilder<Map<String, int>>(
@@ -131,7 +131,7 @@ class _CouponTabState extends State<_CouponTab> with AutomaticKeepAliveClientMix
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 360) _loadMore();
   }
 
-  /// `silent`: purani list dikhti rahe (pull-to-refresh), skeleton nahi.
+  /// `silent`: keep showing the old list (pull-to-refresh), no skeleton.
   Future<void> _load({bool silent = false}) async {
     final seq = ++_seq;
     if (!silent && _items.isEmpty) setState(() => _loading = true);
@@ -142,7 +142,7 @@ class _CouponTabState extends State<_CouponTab> with AutomaticKeepAliveClientMix
     } on ApiException catch (e) {
       err = e;
     } catch (_) {
-      err = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+      err = ApiException('Something went wrong. Please try again.', 0);
     }
     if (!mounted || seq != _seq) return;
     setState(() {
@@ -193,20 +193,20 @@ class _CouponTabState extends State<_CouponTab> with AutomaticKeepAliveClientMix
       case 'used':
         return (
           icon: Icons.receipt_long_outlined,
-          title: 'Abhi koi coupon istemal nahi hua',
-          message: 'Order par coupon lagayenge to yahan nazar aayega.',
+          title: 'No coupons used yet',
+          message: 'Coupons you apply to an order will show up here.',
         );
       case 'expired':
         return (
           icon: Icons.history_toggle_off_rounded,
-          title: 'Koi expire coupon nahi',
-          message: 'Haal hi mein khatam hone wale coupons yahan dikhte hain.',
+          title: 'No expired coupons',
+          message: 'Coupons that expired recently are shown here.',
         );
       default:
         return (
           icon: Icons.local_offer_outlined,
-          title: 'Abhi koi coupon nahi',
-          message: 'Naye coupons aate hi yahan dikhenge. Offers bhi dekhna na bhoolein.',
+          title: 'No coupons yet',
+          message: 'New coupons will show up here as soon as they arrive. Do not forget to check Offers too.',
         );
     }
   }
@@ -227,9 +227,9 @@ class _CouponTabState extends State<_CouponTab> with AutomaticKeepAliveClientMix
       final e = _error!;
       body = EmptyState(
         icon: e.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: 'Coupons nahi aa sake',
+        title: 'Could not load coupons',
         message: e.message,
-        action: FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+        action: FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     } else if (_items.isEmpty) {
       final t = _emptyText();
@@ -248,10 +248,10 @@ class _CouponTabState extends State<_CouponTab> with AutomaticKeepAliveClientMix
               padding: const EdgeInsets.only(bottom: 10),
               child: Text(
                 isAvailable
-                    ? 'Code dabayein to copy ho jayega. Checkout par "Mere coupons dekhein" se chunein ya code likhein.'
+                    ? 'Tap a code to copy it. At checkout, choose from "My coupons" or type the code.'
                     : (isUsed
-                        ? 'Order par dabayein to uski tafseel khulegi.'
-                        : 'Yeh coupons ab nahi lagte.'),
+                        ? 'Tap the order to see its details.'
+                        : 'These coupons can no longer be used.'),
                 style: const TextStyle(color: kMuted, fontSize: 12.5, height: 1.3),
               ),
             );
@@ -288,7 +288,7 @@ class _CouponTabState extends State<_CouponTab> with AutomaticKeepAliveClientMix
         child: TextButton.icon(
           onPressed: _loadMore,
           icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Aur coupons nahi aa sake - dobara'),
+          label: const Text('Could not load more coupons - retry'),
         ),
       );
     }
@@ -296,10 +296,10 @@ class _CouponTabState extends State<_CouponTab> with AutomaticKeepAliveClientMix
   }
 }
 
-// ---------------------------------------------------------------- checkout ka coupon picker
+// ---------------------------------------------------------------- coupon picker at checkout
 
-/// Checkout par "Mere coupons" dabane par neeche se khulne wali list. Har coupon par bataya jata hai ke is cart par
-/// lagta hai ya nahi (aur wajah). "Lagayen" dabane par coupon ka code wapas (null = kuch nahi chuna).
+/// List that opens from the bottom when "My coupons" is tapped at checkout. Each coupon shows whether it applies to this cart
+/// (and why not). Tapping "Apply" returns the coupon code (null = nothing chosen).
 Future<String?> showCouponPicker(BuildContext context) {
   return showModalBottomSheet<String>(
     context: context,
@@ -367,7 +367,7 @@ class _CouponPickerSheetState extends State<_CouponPickerSheet> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+        _error = ApiException('Something went wrong. Please try again.', 0);
         _loading = false;
       });
     }
@@ -399,15 +399,15 @@ class _CouponPickerSheetState extends State<_CouponPickerSheet> {
     } else if (_error != null) {
       body = EmptyState(
         icon: _error!.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: 'Coupons nahi aa sake',
+        title: 'Could not load coupons',
         message: _error!.message,
-        action: FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+        action: FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     } else if (_items.isEmpty) {
       body = const EmptyState(
         icon: Icons.local_offer_outlined,
-        title: 'Abhi koi coupon nahi',
-        message: 'Code aap ke paas ho to checkout par khud likh sakte hain.',
+        title: 'No coupons yet',
+        message: 'If you have a code, you can type it at checkout.',
       );
     } else {
       body = ListView.builder(
@@ -432,7 +432,7 @@ class _CouponPickerSheetState extends State<_CouponPickerSheet> {
               dim: !canUse,
               action: FilledButton(
                 onPressed: canUse ? () => Navigator.of(context).pop(c.code) : null,
-                child: const Text('Lagayen'),
+                child: const Text('Apply'),
               ),
             ),
           );
@@ -448,13 +448,13 @@ class _CouponPickerSheetState extends State<_CouponPickerSheet> {
           children: [
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: Text('Mere coupons',
+              child: Text('My coupons',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: kInk)),
             ),
             if (!_loading && _error == null && _items.isNotEmpty && !_cartEmpty)
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
-                child: Text('Jo coupon is cart par lagta hai woh upar hai.',
+                child: Text('Coupons that apply to this cart are at the top.',
                     style: TextStyle(color: kMuted, fontSize: 12.5)),
               ),
             Expanded(child: body),

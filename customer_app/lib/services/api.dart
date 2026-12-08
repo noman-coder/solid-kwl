@@ -20,8 +20,8 @@ import '../models/stores.dart';
 import '../models/track.dart';
 import '../utils.dart';
 
-/// Server fixed hai (app mein kahin dikhaya nahi jata, customer badal nahi sakta).
-/// Sirf developer build ke waqt badal sakta hai:  --dart-define=API_BASE=https://...
+/// The server is fixed (never shown anywhere in the app; the customer cannot change it).
+/// Only a developer can change it at build time:  --dart-define=API_BASE=https://...
 const String kDefaultServer =
     String.fromEnvironment('API_BASE', defaultValue: 'https://khanewalconnect.store');
 
@@ -29,46 +29,46 @@ class ApiException implements Exception {
   final String message;
   final int status;
 
-  /// Server ka `code`: auth / locked / bad_login / phone_exists / wait ... (net na ho to 'network').
+  /// The server's `code`: auth / locked / bad_login / phone_exists / wait ... ('network' when there is no connection).
   final String code;
 
-  /// Server ke jawab ki baqi cheezen (jaise `resend_after`).
+  /// The rest of the server response (e.g. `resend_after`).
   final Map<String, dynamic> data;
 
   ApiException(this.message, this.status, {this.code = 'error', this.data = const {}});
 
-  /// Token ghalat / expire / password badal gaya -> dobara login chahiye.
+  /// Token invalid / expired / password changed -> the user must log in again.
   bool get authExpired => status == 401 && code == 'auth';
 
-  /// Net / server se rabta nahi hua.
+  /// Could not reach the internet / server.
   bool get isNetwork => code == 'network';
 
-  /// Server ne bohat zyada requests / koshishon par rok diya (429).
+  /// The server blocked too many requests / attempts (429).
   bool get rateLimited => status == 429;
 
   @override
   String toString() => message;
 }
 
-/// Customer app ka server se rabta (Bearer token, JSON). Customer API: `/api/customer/...`.
+/// The Customer app's connection to the server (Bearer token, JSON). Customer API: `/api/customer/...`.
 class Api {
   static const String server = kDefaultServer;
 
-  /// Login ke baad ka token (30 din). Null = guest.
+  /// Token issued after login (30 days). Null = guest.
   static String? token;
 
-  /// Phone mein save kiya hua customer (app khulte hi naam dikhane ke liye, net ke baghair bhi).
+  /// Customer saved on the phone (to show the name as soon as the app opens, even without internet).
   static Customer? cachedCustomer;
 
-  // ---- Browse (Phase C4): customer ka chuna hua area + GPS location. Guest ke liye bhi (phone mein save).
-  /// Chuna hua area ('' = sab areas). `areaChosen` false ho to server login customer ke default address ka shehar leta hai.
+  // ---- Browse (Phase C4): the customer's chosen area + GPS location. Also for guests (saved on the phone).
+  /// Chosen area ('' = all areas). If `areaChosen` is false, the server uses the city of the logged-in customer's default address.
   static String area = '';
   static bool areaChosen = false;
 
-  /// Pehli dafa area picker dikha diya? (dobara zabardasti nahi dikhta)
+  /// Has the area picker been shown once? (It is not forced again.)
   static bool areaPrompted = false;
 
-  /// GPS location (sirf tab jab customer ne khud 'Meri location' dabaya). Server ko faasle ke liye jati hai.
+  /// GPS location (only when the customer taps 'My location' themselves). Sent to the server to calculate distances.
   static double? lat;
   static double? lng;
 
@@ -82,11 +82,11 @@ class Api {
   static const String _kRecentSearches = 'recent_searches_v1';
   static const String _kOrdersCache = 'orders_cache_v1_'; // + tab (active / past)
 
-  /// Internet / server se rabta nahi (aakhri request fail hui) - shell par 'offline' patti dikhti hai.
-  /// Kisi bhi request ke kamyab hote hi khud band.
+  /// No connection to the internet / server (the last request failed) - the shell shows an 'offline' banner.
+  /// Switches off automatically as soon as any request succeeds.
   static final ValueNotifier<bool> offline = ValueNotifier<bool>(false);
 
-  /// Token ghalat / expire hone par (AppState lagata hai): customer ko guest bana do + message.
+  /// Called when the token is invalid / expired (set by AppState): turn the customer into a guest + show a message.
   static void Function()? onAuthExpired;
 
   static const String _kToken = 'customer_token';
@@ -107,7 +107,7 @@ class Api {
         if (m is Map) cachedCustomer = Customer.fromJson(Map<String, dynamic>.from(m));
       }
     } catch (_) {
-      // kharab save kiya hua data: guest ki tarah shuru
+      // corrupted saved data: start as a guest
       token = null;
       cachedCustomer = null;
     }
@@ -123,7 +123,7 @@ class Api {
     } catch (_) {}
   }
 
-  /// Customer ka taza data phone mein save (me() ke baad).
+  /// Save the latest customer data on the phone (after me()).
   static Future<void> saveCustomer(Customer c) async {
     cachedCustomer = c;
     try {
@@ -132,7 +132,7 @@ class Api {
     } catch (_) {}
   }
 
-  /// Token + save kiya hua customer mita do (logout / session khatam).
+  /// Clear the token + saved customer (logout / session ended).
   static Future<void> clearSession() async {
     token = null;
     cachedCustomer = null;
@@ -150,16 +150,16 @@ class Api {
     return Uri.parse('$base$path');
   }
 
-  /// Server ke relative path (/media/...) ko poora link banao (image / privacy page ke liye). Poora link ho to waise hi.
+  /// Turn a server-relative path (/media/...) into a full URL (for images / the privacy page). A full URL is returned unchanged.
   static String absUrl(String path) {
     if (path.startsWith('http://') || path.startsWith('https://')) return path;
     final base = server.trim().replaceAll(RegExp(r'/+$'), '');
     return '$base${path.startsWith('/') ? '' : '/'}$path';
   }
 
-  /// Timeout ya net toot'ne par GET ek dafa khud dobara try hota hai (sust / VPN wale net par aksar dusri koshish chal jati hai).
-  /// POST kabhi khud dobara nahi bheja jata (double action / double order na ho).
-  /// Cloudflare / gateway ke 52x aur 502-504: server tak raasta nahi bana (VPN ke baghair aksar 522).
+  /// On a timeout or dropped connection, a GET is retried automatically (on slow / VPN connections the second attempt often works).
+  /// A POST is never resent automatically (to avoid double actions / double orders).
+  /// Cloudflare / gateway 52x and 502-504: the server could not be reached (often 522 without a VPN).
   static bool _gateway(int s) => s == 502 || s == 503 || s == 504 || (s >= 520 && s <= 524);
 
   static Future<Map<String, dynamic>> _req(String method, String path,
@@ -170,7 +170,7 @@ class Api {
       'Accept': 'application/json',
       if (sentToken != null) 'Authorization': 'Bearer $sentToken',
     };
-    final attempts = method == 'GET' ? 3 : 1;   // sirf GET dobara (POST / DELETE nahi)
+    final attempts = method == 'GET' ? 3 : 1;   // only GET is retried (not POST / DELETE)
     var timedOut = false;
     for (var i = 0; i < attempts; i++) {
       try {
@@ -191,15 +191,15 @@ class Api {
         if (_gateway(e.status)) {
           if (i < attempts - 1) { await Future.delayed(Duration(seconds: i + 1)); continue; }
           offline.value = true;
-          throw ApiException('Server tak raasta nahi ban raha. Thori dair baad dobara koshish karein.', e.status, code: 'network');
+          throw ApiException('Could not reach the server. Please try again in a little while.', e.status, code: 'network');
         }
-        if (offline.value) offline.value = false; // server ne jawab diya = net chal raha hai
-        // Is token se request gayi aur server ne kaha "dobara login": session khatam
+        if (offline.value) offline.value = false; // the server responded = the connection is working
+        // The request was sent with this token and the server said "log in again": session ended
         if (e.authExpired && notifyAuth && sentToken != null && token == sentToken) {
           await clearSession();
           onAuthExpired?.call();
         }
-        rethrow; // server ne jawab de diya (ghalat password, 404 ...) - dobara bhejne ka faida nahi
+        rethrow; // the server responded (wrong password, 404 ...) - resending would not help
       } on TimeoutException {
         timedOut = true;
       } catch (_) {
@@ -209,14 +209,14 @@ class Api {
     offline.value = true;
     throw ApiException(
       timedOut
-          ? 'Server se jawab bohat dair se aa raha hai. Net / VPN check karke dobara koshish karein.'
-          : 'Internet ya server se rabta nahi ho raha. Net / VPN check karein.',
+          ? 'The server is taking too long to respond. Please check your internet / VPN and try again.'
+          : 'Cannot connect to the internet or the server. Please check your internet / VPN.',
       0,
       code: 'network',
     );
   }
 
-  /// Server ka jawab JSON mein kholo; galti ho to ApiException.
+  /// Parse the server response as JSON; throw an ApiException on error.
   static Map<String, dynamic> _decode(http.Response r) {
     var data = <String, dynamic>{};
     try {
@@ -226,7 +226,7 @@ class Api {
     if (r.statusCode >= 400 || data['ok'] == false) {
       final msg = s(data['message'] ?? data['error']);
       throw ApiException(
-        msg.isEmpty ? 'Kuch masla aa gaya (${r.statusCode}). Dobara koshish karein.' : msg,
+        msg.isEmpty ? 'Something went wrong (${r.statusCode}). Please try again.' : msg,
         r.statusCode,
         code: s(data['code']).isEmpty ? 'error' : s(data['code']),
         data: data,
@@ -237,19 +237,19 @@ class Api {
 
   static Customer _customerOf(Map<String, dynamic> d) {
     final c = d['customer'];
-    if (c is! Map) throw ApiException('Server ka jawab theek nahi aaya. Dobara koshish karein.', 500);
+    if (c is! Map) throw ApiException('The server sent an invalid response. Please try again.', 500);
     return Customer.fromJson(Map<String, dynamic>.from(c));
   }
 
   static AuthResult _authResult(Map<String, dynamic> d) {
     final tok = s(d['token']);
-    if (tok.isEmpty) throw ApiException('Server ka jawab theek nahi aaya. Dobara koshish karein.', 500);
+    if (tok.isEmpty) throw ApiException('The server sent an invalid response. Please try again.', 500);
     final c = _customerOf(d);
-    unawaited(_saveSession(tok, c)); // token / customer foran set hota hai, phone mein save peeche chalta hai
+    unawaited(_saveSession(tok, c)); // token / customer are set immediately; saving to the phone happens in the background
     return AuthResult(c, s(d['message']));
   }
 
-  // ------------------------------------------------------------------ auth (Phase C1 ki API)
+  // ------------------------------------------------------------------ auth (Phase C1 API)
 
   static Future<AuthResult> login(String phone, String password) async {
     final d = await _req('POST', '/api/customer/login/', body: {'phone': phone, 'password': password});
@@ -278,7 +278,7 @@ class Api {
     return _authResult(d);
   }
 
-  /// Token ka customer (+ order OTP ki halat). Token ghalat ho to ApiException (authExpired) aur session khatam.
+  /// The customer for the token (+ order OTP state). If the token is invalid: ApiException (authExpired) and the session ends.
   static Future<MeResult> me() async {
     final d = await _req('GET', '/api/customer/me/');
     final c = _customerOf(d);
@@ -286,8 +286,8 @@ class Api {
     return MeResult(c, toB(d['order_otp_required']), toB(d['order_verified']));
   }
 
-  /// Logout: server ko batao (is phone ka push token wahan se hat jaye), phir phone se token mita do.
-  /// Net na ho to bhi phone se logout ho jata hai.
+  /// Logout: tell the server (so this phone's push token is removed there), then clear the token from the phone.
+  /// Even without internet, the logout still happens on the phone.
   static Future<void> logout({String? pushToken}) async {
     if (token != null) {
       try {
@@ -298,7 +298,7 @@ class Api {
     await clearSession();
   }
 
-  /// Order OTP bhejo (email par). Bharosay-mand customer ko `skip` true milta hai.
+  /// Send the order OTP (by email). A trusted customer gets `skip` = true.
   static Future<OtpSendResult> otpSend() async {
     final d = await _req('POST', '/api/customer/otp/send/');
     return OtpSendResult(
@@ -310,7 +310,7 @@ class Api {
     );
   }
 
-  /// 6-digit OTP check. Theek ho to taza customer (phone_verified true).
+  /// Verify the 6-digit OTP. If correct, returns the updated customer (phone_verified true).
   static Future<Customer> otpVerify(String code) async {
     final d = await _req('POST', '/api/customer/otp/verify/', body: {'code': code});
     final c = _customerOf(d);
@@ -318,13 +318,13 @@ class Api {
     return c;
   }
 
-  /// Password bhool gaye: phone par code bhejo. Jawab hamesha ek jaisa (phone registered ho ya na ho).
+  /// Forgot password: send a code to the phone. The response is always the same (whether or not the phone is registered).
   static Future<String> forgotPassword(String phone) async {
     final d = await _req('POST', '/api/customer/forgot-password/', body: {'phone': phone});
     return s(d['message']);
   }
 
-  /// Code + naya password. Kamyabi par server ka message; purane saare login band ho jate hain.
+  /// Code + new password. Returns the server message on success; all old logins are signed out.
   static Future<String> resetPassword({
     required String phone,
     required String code,
@@ -340,14 +340,14 @@ class Api {
     return s(d['message']);
   }
 
-  /// Push token server par register (Phase C11 yahi use karegi).
+  /// Register the push token on the server (Phase C11 will use this).
   static Future<void> registerPushToken(String pushToken) async {
     await _req('POST', '/api/customer/push-token/', body: {'token': pushToken, 'platform': 'android'});
   }
 
-  // ------------------------------------------------------------------ area / location / home (Phase C4 ki API)
+  // ------------------------------------------------------------------ area / location / home (Phase C4 API)
 
-  /// Area chuno (khali = sab areas) aur phone mein save karo.
+  /// Choose an area (empty = all areas) and save it on the phone.
   static Future<void> saveArea(String value) async {
     area = value.trim();
     areaChosen = true;
@@ -360,7 +360,7 @@ class Api {
     } catch (_) {}
   }
 
-  /// Area picker pehli dafa dikha diya - dobara apne aap nahi khulega.
+  /// The area picker has been shown once - it will not open again by itself.
   static Future<void> markAreaPrompted() async {
     areaPrompted = true;
     try {
@@ -389,8 +389,8 @@ class Api {
     } catch (_) {}
   }
 
-  /// Home ka data. `master` ho to us bari category ki sub-categories. Kamyab (aur master nahi) jawab phone mein save hota hai,
-  /// taake net band ho to purana data dikh sake.
+  /// Home data. If `master` is given, the sub-categories of that main category. A successful response (without master) is saved on the phone,
+  /// so the old data can be shown when the internet is down.
   static Future<HomeData> home({int? master}) async {
     final q = <String, String>{
       if (areaChosen) 'area': area,
@@ -409,7 +409,7 @@ class Api {
     return HomeData.fromJson(d);
   }
 
-  /// Phone mein save kiya hua aakhri Home (net band ho to). Na ho / kharab ho to null.
+  /// The last Home saved on the phone (when offline). Null if missing / corrupted.
   static Future<HomeData?> cachedHome() async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -422,19 +422,19 @@ class Api {
     }
   }
 
-  /// Areas ki list (shehar -> areas).
+  /// List of areas (city -> areas).
   static Future<List<AreaGroup>> areas() async {
     final d = await _req('GET', '/api/customer/areas/');
     return listOfMaps(d['groups']).map(AreaGroup.fromJson).toList();
   }
 
-  /// GPS location server ko (login customer ki profile mein save + nazdeeki area ka mashwara).
+  /// Send the GPS location to the server (saved in the logged-in customer's profile + a nearby-area suggestion).
   static Future<LocationResult> sendLocation(double la, double lo) async {
     final d = await _req('POST', '/api/customer/location/', body: {'lat': la, 'lng': lo});
     return LocationResult.fromJson(d);
   }
 
-  /// Saved location hatao (server par bhi, login ho to).
+  /// Remove the saved location (also on the server, if logged in).
   static Future<void> clearLocation() async {
     await clearLocationLocal();
     if (token != null) {
@@ -444,17 +444,17 @@ class Api {
     }
   }
 
-  // ------------------------------------------------------------------ stores (Phase C5 ki API)
+  // ------------------------------------------------------------------ stores (Phase C5 API)
 
-  /// Area / location ke params (Home jaise): chuna hua area aur GPS (ho to).
+  /// Area / location params (like Home): the chosen area and GPS (if any).
   static Map<String, String> _browseParams() => {
         if (areaChosen) 'area': area,
         if (lat != null && lng != null) 'lat': lat!.toStringAsFixed(5),
         if (lat != null && lng != null) 'lng': lng!.toStringAsFixed(5),
       };
 
-  /// Stores ki list (filters + sort + page). Bina filter / sort ka pehla page kamyab ho to phone mein save hota hai,
-  /// taake net band ho to dikh sake.
+  /// List of stores (filters + sort + page). A successful first page without filter / sort is saved on the phone,
+  /// so it can be shown when the internet is down.
   static Future<StoreListData> stores(StoreQuery query, {int page = 1}) async {
     final q = <String, String>{
       ..._browseParams(),
@@ -472,7 +472,7 @@ class Api {
     return StoreListData.fromJson(d);
   }
 
-  /// Phone mein save kiya hua aakhri (bina filter) pehla page. Na ho / kharab ho to null.
+  /// The last first page (no filter) saved on the phone. Null if missing / corrupted.
   static Future<StoreListData?> cachedStores() async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -485,7 +485,7 @@ class Api {
     }
   }
 
-  /// Ek store ka poora page. `category`: null = sab, 0 = bina category wale.
+  /// The full page of one store. `category`: null = all, 0 = uncategorized.
   static Future<StoreDetailData> storeDetail(int id, {int? category, String q = '', int page = 1}) async {
     final params = <String, String>{
       ..._browseParams(),
@@ -499,10 +499,10 @@ class Api {
     return StoreDetailData.fromJson(d);
   }
 
-  // ------------------------------------------------------------------ products (Phase C6 ki API)
+  // ------------------------------------------------------------------ products (Phase C6 API)
 
-  /// Products ki list / search (filters + sort + page). Guest bhi chalta hai.
-  /// `perPage`: ek page mein kitne products (khali = server ka default 24).
+  /// Product list / search (filters + sort + page). Guests can use it too.
+  /// `perPage`: how many products per page (empty = server default 24).
   static Future<ProductListData> products(ProductQuery query, {int page = 1, int? perPage}) async {
     final q = <String, String>{
       ..._browseParams(),
@@ -515,7 +515,7 @@ class Api {
     return ProductListData.fromJson(d);
   }
 
-  /// Ek product ka poora page (tasveeren, qeemat + offer, stock, store, milte julte).
+  /// The full page of one product (images, price + offer, stock, store, similar items).
   static Future<ProductDetailData> productDetail(int id) async {
     final params = _browseParams();
     final path = Uri(path: '/api/customer/products/$id/', queryParameters: params.isEmpty ? null : params).toString();
@@ -523,7 +523,7 @@ class Api {
     return ProductDetailData.fromJson(d);
   }
 
-  /// Typing ke waqt halki suggestions (products / stores / categories).
+  /// Lightweight suggestions while typing (products / stores / categories).
   static Future<SuggestData> suggest(String q) async {
     final params = <String, String>{..._browseParams(), 'q': q};
     final path = Uri(path: '/api/customer/search/suggest/', queryParameters: params).toString();
@@ -531,16 +531,16 @@ class Api {
     return SuggestData.fromJson(d);
   }
 
-  // ------------------------------------------------------------------ cart (Phase C7 ki API)
+  // ------------------------------------------------------------------ cart (Phase C7 API)
 
-  /// Login customer ka server cart (qeemat / stock taza dekh kar).
+  /// The logged-in customer's server cart (with fresh price / stock).
   static Future<CartResult> cart() async => CartResult.fromJson(await _req('GET', '/api/customer/cart/'));
 
-  /// Guest ka local cart dikhane ke liye (qeemat, total, warning). Server par kuch save nahi hota.
+  /// To show the guest's local cart (price, total, warning). Nothing is saved on the server.
   static Future<CartResult> cartPreview(List<Map<String, int>> items) async =>
       CartResult.fromJson(await _req('POST', '/api/customer/cart/preview/', body: {'items': items}));
 
-  /// Cart mein dalo. Doosre store ka maal ho to ApiException (code `cart_conflict`); `replace` se purana cart saaf.
+  /// Add to cart. If items from another store are in the cart: ApiException (code `cart_conflict`); `replace` clears the old cart.
   static Future<CartResult> cartAdd(int productId, int quantity, {bool replace = false}) async =>
       CartResult.fromJson(await _req('POST', '/api/customer/cart/add/', body: {
         'product_id': productId,
@@ -549,7 +549,7 @@ class Api {
         if (replace) 'replace_cart': true,
       }));
 
-  /// Quantity badlo (0 = hata do).
+  /// Change the quantity (0 = remove).
   static Future<CartResult> cartUpdate(int productId, int quantity) async => CartResult.fromJson(
       await _req('POST', '/api/customer/cart/update/', body: {'product_id': productId, 'quantity': quantity}));
 
@@ -559,14 +559,14 @@ class Api {
   static Future<CartResult> cartClear() async =>
       CartResult.fromJson(await _req('POST', '/api/customer/cart/clear/'));
 
-  /// 'Qeemat badal gayi' alert dekh liya.
+  /// The 'Price changed' alert has been seen.
   static Future<CartResult> cartAck() async => CartResult.fromJson(await _req('POST', '/api/customer/cart/ack/'));
 
-  /// Guest ka local cart login ke baad server cart mein jode.
+  /// Merge the guest's local cart into the server cart after login.
   static Future<CartResult> cartMerge(List<Map<String, int>> items) async =>
       CartResult.fromJson(await _req('POST', '/api/customer/cart/merge/', body: {'items': items}));
 
-  // ------------------------------------------------------------------ checkout (Phase C8 ki API)
+  // ------------------------------------------------------------------ checkout (Phase C8 API)
 
   static String _q(Map<String, String?> p) {
     final parts = <String>[];
@@ -576,7 +576,7 @@ class Api {
     return parts.isEmpty ? '' : '?${parts.join('&')}';
   }
 
-  /// Checkout ka poora hisaab: addresses, delivery, payment, coupon, bill. Kuch save nahi hota.
+  /// The full checkout summary: addresses, delivery, payment, coupon, bill. Nothing is saved.
   static Future<CheckoutData> checkout({String? deliveryType, String? coupon, int? addressId}) async {
     final d = await _req(
         'GET',
@@ -588,7 +588,7 @@ class Api {
     return CheckoutData.fromJson(asMap(d['checkout']));
   }
 
-  /// Coupon parkho. Ghalat ho to ApiException (code `coupon_invalid`).
+  /// Validate a coupon. If invalid: ApiException (code `coupon_invalid`).
   static Future<CouponResult> couponApply(String code, {String? deliveryType, int? addressId}) async =>
       CouponResult.fromJson(await _req('POST', '/api/customer/coupon/apply/', body: {
         'code': code,
@@ -602,8 +602,8 @@ class Api {
         if (addressId != null) 'address_id': addressId,
       }));
 
-  /// Order place. Wahi `idempotencyKey` dobara bhejne par naya order nahi banta (`duplicate: true`).
-  /// POST kabhi khud dobara nahi bheja jata; net toot jaye to caller wahi key se dobara bheje.
+  /// Place an order. Resending the same `idempotencyKey` does not create a new order (`duplicate: true`).
+  /// A POST is never resent automatically; if the connection drops, the caller should resend with the same key.
   static Future<PlaceResult> placeOrder({
     required String idempotencyKey,
     required int? addressId,
@@ -623,8 +623,8 @@ class Api {
 
   // ------------------------------------------------------------------ orders (Phase C9)
 
-  /// Orders ki list. `tab`: 'active' (chal rahe) ya 'past' (purane). Pehla page kamyab ho to phone mein save hota hai
-  /// (net band ho to dikhane ke liye); logout par mit jata hai.
+  /// List of orders. `tab`: 'active' (in progress) or 'past' (older). A successful first page is saved on the phone
+  /// (to show when offline); it is cleared on logout.
   static Future<OrderListData> orders(String tab, {int page = 1}) async {
     final path = '/api/customer/orders/${_q({'tab': tab, if (page > 1) 'page': '$page'})}';
     final d = await _req('GET', path);
@@ -637,7 +637,7 @@ class Api {
     return OrderListData.fromJson(d);
   }
 
-  /// Phone mein save kiya hua pehla page. Na ho / kharab ho / login nahi to null.
+  /// The first page saved on the phone. Null if missing / corrupted / not logged in.
   static Future<OrderListData?> cachedOrders(String tab) async {
     if (token == null) return null;
     try {
@@ -656,19 +656,19 @@ class Api {
     return OrderDetail.fromJson(asMap(d['order']));
   }
 
-  /// Order cancel (sirf allowed status mein; warna ApiException, code `not_cancellable`). Naya detail wapas.
+  /// Cancel an order (only in allowed statuses; otherwise ApiException, code `not_cancellable`). Returns the new detail.
   static Future<OrderDetail> cancelOrder(int id, {String reason = ''}) async {
     final d = await _req('POST', '/api/customer/orders/$id/cancel/', body: {if (reason.isNotEmpty) 'reason': reason});
     return OrderDetail.fromJson(asMap(d['order']));
   }
 
-  /// Purane order ka maal cart mein. Cart mein pehle se maal ho to ApiException code `cart_not_empty`
-  /// (puch kar `replace: true` ke sath dobara). Kuch available na ho to code `nothing_available`.
+  /// Put the items of an old order into the cart. If the cart already has items: ApiException code `cart_not_empty`
+  /// (ask the user, then retry with `replace: true`). If nothing is available: code `nothing_available`.
   static Future<ReorderResult> reorder(int id, {bool replace = false}) async =>
       ReorderResult.fromJson(await _req('POST', '/api/customer/orders/$id/reorder/',
           body: {if (replace) 'replace_cart': true}));
 
-  /// Order ka delivery address badlo (sirf jab store ne qubool na kiya ho). Naya detail wapas.
+  /// Change the delivery address of an order (only while the store has not accepted it). Returns the new detail.
   static Future<OrderDetail> changeOrderAddress(int id, int addressId) async {
     final d = await _req('POST', '/api/customer/orders/$id/address/', body: {'address_id': addressId});
     return OrderDetail.fromJson(asMap(d['order']));
@@ -676,21 +676,21 @@ class Api {
 
   // ------------------------------------------------------------------ live tracking + chat (Phase C10)
 
-  /// Rider ki taza location. `active` false ho to map band (deliver / cancel / rider raste mein nahi).
+  /// The rider's latest location. If `active` is false the map is off (delivered / cancelled / rider not on the way).
   static Future<TrackData> orderTrack(int id) async =>
       TrackData.fromJson(await _req('GET', '/api/customer/orders/$id/track/'));
 
-  /// Order ki (support) chat. `afterId` 0 = aakhri paigham; warna us id ke baad ke naye paigham.
+  /// The order's (support) chat. `afterId` 0 = latest messages; otherwise new messages after that id.
   static Future<ChatData> orderChat(int id, {int afterId = 0}) async =>
       ChatData.fromJson(await _req('GET', '/api/customer/orders/$id/chat/${_q({if (afterId > 0) 'after_id': '$afterId'})}'));
 
-  /// Paigham bhejo. POST khud dobara nahi bheja jata (double paigham na ho).
+  /// Send a message. A POST is never resent automatically (to avoid duplicate messages).
   static Future<ChatMsg> sendChat(int id, String text) async {
     final d = await _req('POST', '/api/customer/orders/$id/chat/send/', body: {'message': text});
     return ChatMsg.fromJson(asMap(d['message']));
   }
 
-  /// Na-parhe paighamon ki ginti (orderId ho to sirf us order ki).
+  /// Count of unread messages (only for that order if orderId is given).
   static Future<int> chatUnread({int? orderId}) async {
     final d = await _req('GET', '/api/customer/chat/unread/${_q({if (orderId != null) 'order': '$orderId'})}');
     return toI(d['unread']);
@@ -701,7 +701,7 @@ class Api {
   static Future<ProfileData> profile() async =>
       ProfileData.fromJson(asMap((await _req('GET', '/api/customer/profile/'))['profile']));
 
-  /// Profile save. Sirf wohi cheezen jati hain jo di jayen (gender / dob khali string = hata do).
+  /// Save the profile. Only the fields that are given are sent (gender / dob empty string = clear).
   static Future<ProfileData> saveProfile({String? name, String? email, String? gender, String? dateOfBirth}) async {
     final d = await _req('POST', '/api/customer/profile/', body: {
       if (name != null) 'name': name,
@@ -710,14 +710,14 @@ class Api {
       if (dateOfBirth != null) 'date_of_birth': dateOfBirth,
     });
     final p = ProfileData.fromJson(asMap(d['profile']));
-    await saveCustomer(p.customer); // phone mein bhi taza naam / email
+    await saveCustomer(p.customer); // also save the latest name / email on the phone
     return p;
   }
 
   static Future<AddressListData> addresses() async =>
       AddressListData.fromJson(await _req('GET', '/api/customer/addresses/'));
 
-  /// `id` null = naya address, warna us ko badlo (server merge karta hai).
+  /// `id` null = new address, otherwise edit that one (the server merges).
   static Future<AddressListData> saveAddress(Map<String, dynamic> body, {int? id}) async => AddressListData.fromJson(
       await _req('POST', id == null ? '/api/customer/addresses/' : '/api/customer/addresses/$id/', body: body));
 
@@ -727,7 +727,7 @@ class Api {
   static Future<AddressListData> setDefaultAddress(int id) async =>
       AddressListData.fromJson(await _req('POST', '/api/customer/addresses/$id/default/'));
 
-  /// Password badlo. Kamyab hone par server naya token deta hai (is phone ka session chalta rahe, baqi phones logout).
+  /// Change the password. On success the server issues a new token (this phone stays signed in, other phones are logged out).
   static Future<String> changePassword({
     required String current,
     required String next,
@@ -746,7 +746,7 @@ class Api {
     return s(d['message']);
   }
 
-  /// Account hatao (password + tasdeeq). Kamyab ho to session phone se bhi mit jata hai.
+  /// Delete the account (password + confirmation). On success the session is also cleared from the phone.
   static Future<String> deleteAccount(String password) async {
     final d = await _req('POST', '/api/customer/delete-account/',
         body: {'password': password, 'confirm': true}, notifyAuth: false);
@@ -756,16 +756,16 @@ class Api {
 
   // ------------------------------------------------------------------ notification inbox, settings, support (Phase C16)
 
-  /// Inbox ka ek page (nayi pehle). `unreadOnly` = sirf na-parhi.
+  /// One page of the inbox (newest first). `unreadOnly` = only unread.
   static Future<NotificationListData> notifications({int page = 1, bool unreadOnly = false}) async =>
       NotificationListData.fromJson(await _req('GET',
           '/api/customer/notifications/${_q({if (page > 1) 'page': '$page', if (unreadOnly) 'unread': '1'})}'));
 
-  /// Na-parhi ginti (bell ka badge). Halka.
+  /// Unread count (bell badge). Lightweight.
   static Future<int> notificationsUnread() async =>
       toI((await _req('GET', '/api/customer/notifications/unread/'))['unread']);
 
-  /// Kuch entries parhi hui; naye na-parhi ginti wapas.
+  /// Mark some entries as read; returns the new unread count.
   static Future<int> markNotificationsRead(List<int> ids) async =>
       toI((await _req('POST', '/api/customer/notifications/read/', body: {'ids': ids}))['unread']);
 
@@ -776,24 +776,24 @@ class Api {
   static Future<NotificationPrefs> notificationPrefs() async =>
       NotificationPrefs.fromJson(asMap((await _req('GET', '/api/customer/notifications/prefs/'))['prefs']));
 
-  /// Sirf wohi badalta hai jo diya jaye.
+  /// Changes only what is given.
   static Future<NotificationPrefs> saveNotificationPrefs({bool? orderUpdates, bool? offers}) async =>
       NotificationPrefs.fromJson(asMap((await _req('POST', '/api/customer/notifications/prefs/', body: {
         if (orderUpdates != null) 'order_updates': orderUpdates,
         if (offers != null) 'offers': offers,
       }))['prefs']));
 
-  /// Madad (guest bhi). `orderId` ho (login) to us order ka pehle se likha WhatsApp message.
+  /// Help (guests too). If `orderId` is given (logged in): the pre-written WhatsApp message for that order.
   static Future<SupportInfo> support({int? orderId}) async => SupportInfo.fromJson(asMap(
       (await _req('GET', '/api/customer/support/${_q({if (orderId != null) 'order': '$orderId'})}'))['support']));
 
   // ------------------------------------------------------------------ reviews + ratings (Phase C14)
 
-  /// Rating ka form (login): kis ko rate kar sakte hain, ya pehle di hui rating + vendor ka jawab.
+  /// The rating form (login): who can be rated, or the rating already given + the vendor reply.
   static Future<OrderRateForm> orderRateForm(int orderId) async =>
       OrderRateForm.fromJson(await _req('GET', '/api/customer/orders/$orderId/rate/'));
 
-  /// Rating do (delivered order, ek dafa). Pehle de chuke hon to ApiException code `already_rated`.
+  /// Submit a rating (delivered order, once). If already rated: ApiException code `already_rated`.
   static Future<OrderRateForm> rateOrder(
     int orderId, {
     int? vendorRating,
@@ -810,7 +810,7 @@ class Api {
     return OrderRateForm.fromJson(await _req('POST', '/api/customer/orders/$orderId/rate/', body: body));
   }
 
-  /// Store ki rating aur reviews (guest bhi).
+  /// Store rating and reviews (guests too).
   static Future<StoreReviewsData> storeReviews(int storeId, {int page = 1}) async {
     final path = Uri(
       path: '/api/customer/stores/$storeId/reviews/',
@@ -821,8 +821,8 @@ class Api {
 
   // ------------------------------------------------------------------ coupons + offers (Phase C13)
 
-  /// Coupons ki list (login zaroori). `tab`: available / used / expired. `forCart` par har coupon par "is cart par
-  /// lagta hai ya nahi" bhi aata hai (checkout ka coupon picker).
+  /// List of coupons (login required). `tab`: available / used / expired. With `forCart`, each coupon also says "applies to this cart
+  /// or not" (the checkout coupon picker).
   static Future<CouponListData> coupons(String tab, {int page = 1, bool forCart = false}) async {
     final q = <String, String>{
       'tab': tab,
@@ -833,7 +833,7 @@ class Api {
     return CouponListData.fromJson(await _req('GET', path));
   }
 
-  /// Chal rahe offers ke products (guest bhi). `store`: ek store ke offers.
+  /// Products with running offers (guests too). `store`: offers of one store.
   static Future<OfferListData> offers({int? store, int page = 1}) async {
     final q = <String, String>{
       ..._browseParams(),
@@ -846,22 +846,22 @@ class Api {
 
   // ------------------------------------------------------------------ wishlist + favorite stores (Phase C12)
 
-  /// Pasandida products ki list (sirf login customer; guest par 401).
+  /// List of favorite products (logged-in customers only; 401 for guests).
   static Future<WishlistData> wishlist() async =>
       WishlistData.fromJson(await _req('GET', '/api/customer/wishlist/'));
 
-  /// Pasandida products ke ids (dil bharne ke liye, halka).
+  /// IDs of favorite products (to fill the heart icons; lightweight).
   static Future<Set<int>> wishlistIds() async {
     final d = await _req('GET', '/api/customer/wishlist/?ids_only=1');
     return _idSet(d['ids']);
   }
 
-  /// Product ka dil seedha set karo (saved true/false). Dobara bhejna safe hai (toggle nahi, is liye double tap par ulta nahi).
+  /// Set the product heart directly (saved true/false). Resending is safe (it is not a toggle, so a double tap does not reverse it).
   static Future<FavoriteToggleResult> setWishlist(int productId, bool saved) async =>
       FavoriteToggleResult.fromJson(
           await _req('POST', '/api/customer/wishlist/', body: {'product_id': productId, 'saved': saved}));
 
-  /// Pasandida stores ki list (faasle ke liye GPS bheji jati hai, ho to).
+  /// List of favorite stores (GPS is sent for distances, if available).
   static Future<FavoriteStoresData> favoriteStores() async {
     final q = <String, String>{
       if (lat != null && lng != null) 'lat': lat!.toStringAsFixed(5),
@@ -882,7 +882,7 @@ class Api {
 
   static Set<int> _idSet(dynamic v) => v is List ? v.map((e) => toI(e)).where((e) => e > 0).toSet() : <int>{};
 
-  // ---- haal ki talashein (sirf phone mein, server par nahi)
+  // ---- recent searches (only on the phone, not on the server)
 
   static const int _maxRecentSearches = 8;
 
@@ -895,7 +895,7 @@ class Api {
     }
   }
 
-  /// Talash ka lafz sab se upar (duplicate hata kar, kul 8).
+  /// Put the search term at the top (removing duplicates, 8 in total).
   static Future<List<String>> addRecentSearch(String text) async {
     final t = text.trim();
     final list = await recentSearches();

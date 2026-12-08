@@ -6,7 +6,7 @@ import '../models/home.dart';
 import '../theme.dart';
 import 'net_image.dart';
 
-/// Offers / banners ka carousel (3:1 tasveer, khud aage barhta hai, dots). Ek hi banner ho to scroll / timer nahi.
+/// Carousel of offers / banners (3:1 image, advances automatically, dots). With a single banner there is no scroll / timer.
 class BannerCarousel extends StatefulWidget {
   final List<BannerItem> banners;
   final void Function(BannerItem) onTap;

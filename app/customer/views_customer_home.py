@@ -1,30 +1,30 @@
 """
-Customer Android app ki JSON API - Phase C4: Area / location + Home tab.
+Customer Android app JSON API - Phase C4: Area / location + Home tab.
 
-Endpoints (sab `api/customer/...`):
-    GET    home/        banners, store types, categories (tiles), nazdeeki stores, offers, recently viewed, coupons
-    GET    areas/       areas ki list (shehar -> area), "Deliver to" chunne ke liye
-    POST   area/        {area} chuna hua area check + us mein kitne stores deliver karte hain (khali area = hata do)
-    POST   location/    {lat, lng} GPS se: login customer ki profile mein save + nazdeeki area ka mashwara
-    DELETE location/    saved location hata do
+Endpoints (all under `api/customer/...`):
+    GET    home/        banners, store types, categories (tiles), nearby stores, offers, recently viewed, coupons
+    GET    areas/       list of areas (city -> area), for choosing "Deliver to"
+    POST   area/        {area} check the chosen area + how many stores deliver there (empty area = clear it)
+    POST   location/    {lat, lng} from GPS: save to the logged-in customer's profile + suggest a nearby area
+    DELETE location/    clear the saved location
 
-Logic naya nahi likha, web ka hi reuse hai:
+No new logic was written; this reuses the web code:
     views_customer_portal : _home_tiles / _home_masters / _home_categories, get_delivery_settings,
                             get_product_final_price, extract_city_from_address
-    views_stores          : store_serves_area (area ke hisab se store ka milan), STATUS_ORDER
+    views_stores          : store_serves_area (matches a store to an area), STATUS_ORDER
     views_reviews         : store_rating_map
     geo                   : haversine / attach_distances / parse_coords
     coupons / offers      : available_for_customer, live_offers_qs, overlay
     models                : ShopBanner.live(), VendorProfile, DeliveryArea, StoreCategory, RecentlyViewed
 
-Farq sirf itna: API stateless hai (session nahi). Is liye customer ka chuna hua area phone mein save hota hai aur
-har request par `?area=` ke saath aata hai (guest ke liye bhi). Login customer ne `area` na bheja ho to uske default
-address ka shehar liya jata hai (web jaisa). Koi nayi table / migration nahi.
+The only difference: the API is stateless (no session). So the customer's chosen area is saved on the phone and
+sent with every request as `?area=` (for guests too). If a logged-in customer sends no `area`, the city of their default
+address is used (like the web). No new table / migration.
 
-Privacy: customer ki coordinates kisi ko wapas nahi bheji jatin (na vendor, na doosre customer); store ki coordinates
-bhi nahi - sirf "2.3 km" jaisa faasla jata hai.
+Privacy: the customer's coordinates are never sent back to anyone (not vendors, not other customers); store coordinates
+are not sent either - only a distance such as "2.3 km".
 
-Guest bhi Home dekh sakta hai (token na ho to guest). Token ghalat ho to 401.
+Guests can also see Home (no token = guest). A wrong token returns 401.
 """
 import logging
 import math
@@ -48,20 +48,20 @@ from .views_stores import STATUS_ORDER, store_serves_area
 
 logger = logging.getLogger(__name__)
 
-HOME_STORES_LIMIT = 12          # home par kitne stores (web featured_stores jitne)
-HOME_STORES_POOL = 80           # area filter se pehle kitne stores dekhne hain
+HOME_STORES_LIMIT = 12          # how many stores on home (same as web featured_stores)
+HOME_STORES_POOL = 80           # how many stores to look at before the area filter
 HOME_OFFERS_LIMIT = 8
 HOME_RECENT_LIMIT = 10
 HOME_COUPONS_LIMIT = 6
-NEARBY_KM = 40                  # GPS se area ka mashwara: itne km ke andar ka store hi madad karega
+NEARBY_KM = 40                  # area suggestion from GPS: only a store within this many km counts
 
-STATUS_TEXT = {'open': 'Khula hai', 'busy': 'Busy hai', 'closed': 'Abhi band hai'}
+STATUS_TEXT = {'open': 'Open', 'busy': 'Busy', 'closed': 'Currently closed'}
 
 
-# ---------------------------------------------------------------- chhote helpers
+# ---------------------------------------------------------------- small helpers
 
 def _f(v, nd=2):
-    """Decimal / None -> float (JsonResponse Decimal ko string bana deta hai)."""
+    """Decimal / None -> float (JsonResponse turns Decimal into a string)."""
     if v is None:
         return None
     try:
@@ -78,14 +78,14 @@ def _iso(dt):
 
 
 def _clean_area(raw):
-    """Web `set_delivery_area` jaisa: faltu spaces hatao, lambai 100 tak."""
+    """Like the web `set_delivery_area`: remove extra spaces, max length 100."""
     if not isinstance(raw, str):
         return ''
     return ' '.join(raw.split())[:100]
 
 
 def _live_vendor_ids():
-    """Wo vendors jin ka kam az kam 1 product shop par live hai (web featured_stores jaisa)."""
+    """Vendors with at least 1 product live in the shop (like the web featured_stores)."""
     return Product.objects.filter(is_active=True, approval_status='approved', vendor__isnull=False).values('vendor')
 
 
@@ -95,7 +95,7 @@ def _live_stores_qs():
 
 
 def _query_coords(request):
-    """?lat=&lng= (GET) - sahi ho to (lat, lng) warna None. parse_coords jaisi hi hadd."""
+    """?lat=&lng= (GET) - valid -> (lat, lng), otherwise None. Same limits as parse_coords."""
     try:
         lat = float(request.GET.get('lat'))
         lng = float(request.GET.get('lng'))
@@ -109,7 +109,7 @@ def _query_coords(request):
 
 
 def _customer_location(request, profile):
-    """(lat, lng) ya None: pehle request ki ?lat&lng, phir login customer ki saved location."""
+    """(lat, lng) or None: first the request's ?lat&lng, then the logged-in customer's saved location."""
     loc = _query_coords(request)
     if loc:
         return loc
@@ -123,10 +123,10 @@ def _customer_location(request, profile):
 
 
 def resolve_area(request, profile):
-    """(area, source). source: 'chosen' (app ne bheja) | 'address' (default address ka shehar) | ''.
+    """(area, source). source: 'chosen' (sent by the app) | 'address' (city of the default address) | ''.
 
-    `?area=` maujood ho (khali bhi) to wahi: khali matlab customer ne \"sab\" chuna. Na ho to login customer ke default
-    address ka shehar (web `get_delivery_area` jaisa)."""
+    If `?area=` is present (even empty) it wins: empty means the customer chose \"all\". If absent, the logged-in
+    customer's default address city is used (like the web `get_delivery_area`)."""
     if 'area' in request.GET:
         area = _clean_area(request.GET.get('area'))
         return area, ('chosen' if area else '')
@@ -145,12 +145,12 @@ def resolve_area(request, profile):
 
 
 def _closed_message(st):
-    """Band store ka paigham (web store_closed_message jaisa lafz)."""
-    return f'{st.business_name} abhi band hai, baad mein order karein.'
+    """Message for a closed store (same wording as the web store_closed_message)."""
+    return f'{st.business_name} is currently closed. Please order later.'
 
 
 def _store_json(st):
-    """Home ke store card ke liye (hamesha view mein pehle .status/.rating_* / distance lag chuka hota hai)."""
+    """For the store card on Home (the view always sets .status/.rating_* / distance first)."""
     return {
         'id': st.pk,
         'name': st.business_name,
@@ -177,7 +177,7 @@ def _store_json(st):
 
 
 def _product_json(p, vp):
-    """Home ke chhote product card. `p` par vendor_offers.overlay lag chuka ho. `vp` = store ki VendorProfile."""
+    """Small product card on Home. `p` must already have vendor_offers.overlay applied. `vp` = the store's VendorProfile."""
     final = get_product_final_price(p)
     pct = Decimal(p.discount_percentage or 0)
     old = None
@@ -210,7 +210,7 @@ def _with_stock(qs):
 
 
 def _banner_action(b):
-    """Banner dabane par app kya kare: store kholo / stores tab (filter ke sath) / bahar ka link / kuch nahi."""
+    """What the app does when a banner is tapped: open store / stores tab (with filter) / external link / nothing."""
     if b.store_id and b.store and b.store.is_approved:
         return {'type': 'store', 'store_id': b.store_id}
     link = (b.link_url or '').strip()
@@ -228,11 +228,11 @@ def _banner_action(b):
     if link.startswith('https://'):
         return {'type': 'url', 'url': link}
     if link.startswith('/'):
-        return {'type': 'url', 'url': link, 'relative': True}     # app Api.absUrl se poora link banayegi
+        return {'type': 'url', 'url': link, 'relative': True}     # the app builds the full link with Api.absUrl
     return {'type': 'none'}
 
 
-# ---------------------------------------------------------------- home ke hisse (har ek akela bhi tootay to home chale)
+# ---------------------------------------------------------------- home sections (if one breaks, Home still works)
 
 def _section(name, fn, default):
     try:
@@ -296,7 +296,7 @@ def _serves(vp, area):
 
 
 def _offers_section(area):
-    """Chal rahe offers (offers.live_offers_qs): sirf us area ke khule/band approved stores ke products."""
+    """Running offers (offers.live_offers_qs): only products of approved stores (open or closed) in that area."""
     rows = (vendor_offers.live_offers_qs()
             .select_related('product', 'product__unit', 'product__vendor__portal_profile')
             .order_by('-discount_percent', '-id')[:60])
@@ -326,7 +326,7 @@ def _offers_section(area):
 
 
 def _recent_section(profile, area):
-    """Login customer ke recently viewed products (guest ke liye khali: server par uska record nahi)."""
+    """Recently viewed products of a logged-in customer (empty for guests: the server keeps no record)."""
     if profile is None:
         return []
     ids = list(RecentlyViewed.objects.filter(customer=profile.customer)
@@ -380,7 +380,7 @@ def _delivery_section():
 
 @customer_api_optional(['GET'])
 def api_home(request, profile):
-    """Home tab ka saara data ek hi jawab mein (ek hissa kharab ho to baqi chalte hain, home kabhi khali error nahi)."""
+    """All Home tab data in one response (if one section fails the rest still work; Home never returns an empty error)."""
     area, source = resolve_area(request, profile)
     loc = _customer_location(request, profile)
     try:
@@ -412,12 +412,12 @@ def api_home(request, profile):
 
 @customer_api_optional(['GET'])
 def api_areas(request, profile):
-    """Areas ki master list (admin ki DeliveryArea): [{city, areas: [{name, label}]}]. Shehar khud bhi chuna ja sakta hai."""
+    """Master list of areas (admin DeliveryArea): [{city, areas: [{name, label}]}]. A city can also be chosen by itself."""
     groups = []
     for city, items in DeliveryArea.grouped():
         groups.append({'city': city, 'label': city, 'areas': [{'name': a.name, 'label': a.label} for a in items]})
     listed = {g['city'].lower() for g in groups}
-    # admin ne sirf delivery charges mein shehar likhe hon (areas nahi) to bhi chunne ko mil jayen
+    # if the admin listed cities only in delivery charges (no areas), they can still be chosen
     for c in (get_delivery_settings().get('city_charges') or {}).keys():
         if c != 'other' and c.lower() not in listed:
             groups.append({'city': c.title(), 'label': c.title(), 'areas': []})
@@ -426,10 +426,10 @@ def api_areas(request, profile):
 
 @customer_api_optional(['POST'])
 def api_area_set(request, profile):
-    """Chuna hua area check karo: {ok, area, known, stores_count}. Khali area = \"sab\" (filter hata do).
+    """Check the chosen area: {ok, area, known, stores_count}. Empty area = \"all\" (clear the filter).
 
-    Server par save nahi hota (session nahi, migration nahi): app isay phone mein rakhti aur har request par
-    `?area=` mein bhejti hai."""
+    It is not saved on the server (no session, no migration): the app keeps it on the phone and sends it with
+    every request as `?area=`."""
     area = _clean_area(_data(request).get('area'))
     if not area:
         return JsonResponse({'ok': True, 'area': '', 'known': True, 'stores_count': None})
@@ -444,10 +444,10 @@ def api_area_set(request, profile):
 
 @customer_api_optional(['POST', 'DELETE'])
 def api_location(request, profile):
-    """POST {lat, lng}: GPS location. Login customer ki profile mein save (web `set_customer_location` jaisa);
-    jawab mein nazdeeki store ke hisab se area ka mashwara. DELETE: saved location hata do.
+    """POST {lat, lng}: GPS location. Saved to the logged-in customer's profile (like the web `set_customer_location`);
+    the response suggests an area based on the nearest store. DELETE: clear the saved location.
 
-    Coordinates wapas kabhi nahi bheji jatin."""
+    Coordinates are never sent back."""
     if request.method == 'DELETE':
         if profile is not None:
             try:
@@ -467,7 +467,7 @@ def api_location(request, profile):
             profile.save(update_fields=['latitude', 'longitude', 'location_updated_at'])
             saved = True
         except Exception:
-            logger.warning('customer api: location save fail', exc_info=True)     # save na ho to bhi mashwara chale
+            logger.warning('customer api: location save fail', exc_info=True)     # the suggestion still works if saving fails
 
     nearest, nearest_km = None, None
     for st in _live_stores_qs():
@@ -481,5 +481,5 @@ def api_location(request, profile):
         suggested = (nearest.city or '').strip()
         near_store = {'id': nearest.pk, 'name': nearest.business_name, 'distance_text': format_distance(nearest_km)}
     return JsonResponse({'ok': True, 'saved': saved, 'suggested_area': suggested, 'nearest_store': near_store,
-                         'message': '' if suggested else 'Aap ki location ke nazdeek abhi koi store nahi mila. '
-                                                          'List se apna area chunein.'})
+                         'message': '' if suggested else 'No stores found near your location yet. '
+                                                          'Please choose your area from the list.'})

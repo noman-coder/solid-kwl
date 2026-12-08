@@ -2,10 +2,10 @@ import '../utils.dart';
 import 'cart.dart';
 import 'checkout.dart';
 
-/// Server ke `api/customer/orders/...` jawab ke hisse (Phase C9).
-/// Sab fields safe parse hote hain (null / ghalat type par crash nahi).
+/// Parts of the server's `api/customer/orders/...` responses (Phase C9).
+/// All fields are parsed safely (no crash on null / wrong type).
 
-/// Order ki halat (server ka `stage`): placed / accepted / preparing / ready / rider_assigned / on_way /
+/// Order state (the server's `stage`): placed / accepted / preparing / ready / rider_assigned / on_way /
 /// delivered / cancelled / rejected.
 class OrderStage {
   static const String delivered = 'delivered';
@@ -34,7 +34,7 @@ class OrderStoreInfo {
       );
 }
 
-/// Orders ki list ka ek card.
+/// One card in the orders list.
 class OrderRow {
   final int id;
   final String orderNo;
@@ -226,7 +226,7 @@ class OrderRider {
       );
 }
 
-/// Ek order ka poora detail.
+/// The full details of one order.
 class OrderDetail {
   final int id;
   final String orderNo;
@@ -328,7 +328,7 @@ class OrderDetail {
   bool get isPickup => deliveryType == 'pickup';
 }
 
-/// `orders/{id}/reorder/` ka jawab: kya cart mein gaya, kya chhoota, kis ki ginti kam hui.
+/// Response of `orders/{id}/reorder/`: what was added to the cart, what was skipped, and which quantities were reduced.
 class ReorderResult {
   final String message;
   final int added;
@@ -349,7 +349,7 @@ class ReorderResult {
         added: toI(j['added']),
         skipped: listOfMaps(j['skipped']).map((e) => '${s(e['name'])}: ${s(e['reason'])}').toList(),
         reduced: listOfMaps(j['reduced'])
-            .map((e) => '${s(e['name'])}: ${s(e['got'])} mile (${s(e['wanted'])} the)')
+            .map((e) => '${s(e['name'])}: ${s(e['got'])} available (${s(e['wanted'])} requested)')
             .toList(),
         cart: CartData.fromJson(asMap(j['cart'])),
       );

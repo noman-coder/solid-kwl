@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// App khuli ho aur push aaye: upar se utarta hua chhota banner (tap par kaam khulta hai, upar swipe / X se band).
-/// 8 sec mein khud hat jata hai. Ek waqt mein ek hi banner (naya aaye to purana badal jata hai).
+/// When the app is open and a push arrives: a small banner slides in from the top (tap opens the item; swipe up / X closes it).
+/// It disappears by itself after 8 seconds. Only one banner at a time (a new one replaces the old one).
 class InAppBanner {
   static OverlayEntry? _entry;
   static Timer? _timer;
@@ -122,14 +122,14 @@ class _BannerView extends StatelessWidget {
                                     style: TextStyle(color: sub, fontSize: 13)),
                               ],
                               const SizedBox(height: 4),
-                              Text('Kholne ke liye tap karein',
+                              Text('Tap to open',
                                   style: TextStyle(color: sub, fontSize: 11, fontWeight: FontWeight.w600)),
                             ],
                           ),
                         ),
                         IconButton(
                           visualDensity: VisualDensity.compact,
-                          tooltip: 'Band karein',
+                          tooltip: 'Close',
                           icon: Icon(Icons.close, color: sub, size: 20),
                           onPressed: onClose,
                         ),

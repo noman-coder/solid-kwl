@@ -1,9 +1,9 @@
 """
-Phase C5 tests: api/customer/stores/ (list, filters, sort, page) aur api/customer/stores/<id>/ (store detail).
+Phase C5 tests: api/customer/stores/ (list, filters, sort, page) and api/customer/stores/<id>/ (store detail).
 
 Run:  python manage.py test app.tests_customer_stores -v 2
 
-Cache locmem par override hai (Redis ki zaroorat nahi). Koi migration nahi.
+Cache is overridden with locmem (no Redis needed). No migration.
 """
 from datetime import time, timedelta
 from decimal import Decimal
@@ -68,7 +68,7 @@ class StoreListTests(StoresBase):
         d = self.get(LIST, area='Khanewal').json()
         self.assertEqual([s['name'] for s in d['stores']], ['Khanewal Shop'])
         self.assertEqual(d['outside_count'], 1)
-        # khali area = sab
+        # empty area = all
         self.assertEqual(len(self.get(LIST, area='').json()['stores']), 2)
 
     def test_logged_in_default_area_from_address(self):
@@ -135,7 +135,7 @@ class StoreListTests(StoresBase):
         self.assertEqual(d['filters']['type'], t.id)
         self.assertEqual(self.names(category=str(cat.id)), ['Restaurant'])
         self.assertIn('Drinks', [c['name'] for c in self.get(LIST).json()['categories']])
-        # ghalat type id ignore
+        # invalid type id is ignored
         self.assertEqual(len(self.names(type='99999')), 2)
 
     def test_closed_store_last_with_message(self):
@@ -144,7 +144,7 @@ class StoreListTests(StoresBase):
         stores = self.get(LIST).json()['stores']
         self.assertEqual([s['name'] for s in stores], ['Zzz Open', 'Aaa Closed'])
         self.assertFalse(stores[1]['is_open'])
-        self.assertIn('abhi band hai', stores[1]['closed_message'])
+        self.assertIn('is currently closed', stores[1]['closed_message'])
 
     def test_sort_fee_and_fastest(self):
         a, _ = make_store('A Shop', fee=D('90'))
@@ -163,7 +163,7 @@ class StoreListTests(StoresBase):
         self.assertEqual([s['name'] for s in d['stores']], ['Near Shop', 'Far Shop'])
         self.assertTrue(d['stores'][0]['distance_text'])
         self.assertNotIn('"latitude"', r.content.decode())
-        # location ke baghair 'nearest' recommended ban jata hai
+        # without a location 'nearest' falls back to recommended
         d2 = self.get(LIST, sort='nearest').json()
         self.assertEqual(d2['sort'], 'recommended')
         self.assertNotIn('nearest', [x['key'] for x in d2['sorts']])
@@ -183,7 +183,7 @@ class StoreListTests(StoresBase):
         p2 = self.get(LIST, page='2').json()
         self.assertEqual((len(p2['stores']), p2['has_more']), (5, False))
         ids = {s['id'] for s in p1['stores']} | {s['id'] for s in p2['stores']}
-        self.assertEqual(len(ids), 25)                       # koi store dohraya nahi gaya
+        self.assertEqual(len(ids), 25)                       # no store repeated
         self.assertEqual(self.get(LIST, page='9').json()['stores'], [])
 
     def test_card_tags_and_product_count(self):
@@ -249,14 +249,14 @@ class StoreDetailTests(StoresBase):
         Product.objects.filter(pk=off.pk).update(is_active=False)
         rejected = self.add_product(vp, 'Rejected Item')
         Product.objects.filter(pk=rejected.pk).update(approval_status='rejected')
-        other_vp, _ = make_store('Other Shop')                        # doosre store ka product is mein na aaye
+        other_vp, _ = make_store('Other Shop')                        # another store's product must not appear here
         d = self.detail(vp.pk).json()
         names = sorted(p['name'] for p in d['products'])
         self.assertEqual(names, ['Cola', 'Shop item'])
         self.assertEqual(d['total'], 2)
         menu = {m['name']: m['count'] for m in d['menu']}
         self.assertEqual(menu, {'Drinks': 1, 'Doosra': 1})
-        self.assertEqual(d['menu'][-1]['id'], 0)                      # bina category wale aakhir mein
+        self.assertEqual(d['menu'][-1]['id'], 0)                      # uncategorised ones come last
         self.assertEqual(d['menu_total'], 2)
 
     def test_category_and_search_filters(self):
@@ -284,7 +284,7 @@ class StoreDetailTests(StoresBase):
         vp, _ = make_store('Closed Shop', status='closed')
         d = self.detail(vp.pk).json()
         self.assertFalse(d['store']['is_open'])
-        self.assertIn('abhi band hai', d['store']['closed_message'])
+        self.assertIn('is currently closed', d['store']['closed_message'])
         self.assertTrue(d['products'])
         self.assertTrue(all(p['can_add'] is False for p in d['products']))
 
@@ -293,13 +293,13 @@ class StoreDetailTests(StoresBase):
         now = timezone.localtime()
         later = (now + timedelta(hours=2)).time().replace(microsecond=0)
         much_later = (now + timedelta(hours=3)).time().replace(microsecond=0)
-        if later < now.time().replace(microsecond=0):       # raat 12 ke paar: test ka dobara intezam
-            self.skipTest('midnight ke qareeb waqt')
+        if later < now.time().replace(microsecond=0):       # past midnight: the test setup would need redoing
+            self.skipTest('too close to midnight')
         VendorProfile.objects.filter(pk=vp.pk).update(opens_at=later, closes_at=much_later)
         self.assertFalse(self.detail(vp.pk).json()['store']['is_open'])
 
     def test_out_of_stock_cannot_be_added(self):
-        vp, p = make_store('Shop')                                   # koi inventory nahi = stock 0
+        vp, p = make_store('Shop')                                   # no inventory = stock 0
         d = self.detail(vp.pk).json()
         item = d['products'][0]
         self.assertFalse(item['in_stock'])

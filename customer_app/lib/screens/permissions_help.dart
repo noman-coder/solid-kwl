@@ -7,8 +7,8 @@ import '../utils.dart';
 import '../widgets/content_width.dart';
 import '../widgets/section_header.dart';
 
-/// Alerts ki madad: notification ki ijazat, "Battery unrestricted" aur is phone ke alert ka status + seedha button.
-/// Account tab se khulta hai (aur ijazat wale screen se "Battery setting dekhein" par).
+/// Alerts help: notification permission, "Battery unrestricted" and this phone's alert status, with direct buttons.
+/// Opens from the Account tab (and from the permission screen via "View battery settings").
 class PermissionsHelpScreen extends StatefulWidget {
   const PermissionsHelpScreen({super.key});
 
@@ -37,7 +37,7 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Settings se wapas aane par status dobara dekho
+    // re-check the status when returning from Settings
     if (state == AppLifecycleState.resumed) _check();
   }
 
@@ -78,8 +78,8 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text(Push.registered
-            ? 'Is phone par alert chalu hain.'
-            : 'Abhi nahi juda. Internet check karein aur dobara koshish karein.'),
+            ? 'Alerts are on for this phone.'
+            : 'Not connected yet. Check your internet and try again.'),
       ));
   }
 
@@ -90,7 +90,7 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
     required bool? ok,
     required String actionLabel,
     required VoidCallback onAction,
-    String okLabel = 'Theek hai',
+    String okLabel = 'All good',
   }) {
     final c = ok == null ? Colors.grey : (ok ? kGreen : Colors.red.shade600);
     return Card(
@@ -130,7 +130,7 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
   Widget build(BuildContext context) {
     final pushOn = Push.ready;
     return Scaffold(
-      appBar: AppBar(title: const Text('Notification madad')),
+      appBar: AppBar(title: const Text('Notification help')),
       body: RefreshIndicator(
         onRefresh: _check,
         child: ContentWidth(
@@ -141,7 +141,7 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
               const Padding(
                 padding: EdgeInsets.all(4),
                 child: Text(
-                  'App band ya screen lock ho tab bhi order ka alert aaye, is ke liye ye cheezein on honi chahiye.',
+                  'To get order alerts even when the app is closed or the screen is locked, these must be turned on.',
                   style: TextStyle(color: kMuted),
                 ),
               ),
@@ -149,18 +149,18 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
               _item(
                 icon: Icons.notifications_none,
                 title: 'Notifications',
-                help: 'Order qubool, tayyar, rider aur deliver hone ke alert ke liye.',
+                help: 'For alerts when your order is accepted, ready, with the rider, or delivered.',
                 ok: _notif,
-                actionLabel: 'Ijazat dein',
+                actionLabel: 'Allow',
                 onAction: () => _ask(Permission.notification.request),
               ),
               const SizedBox(height: 8),
               _item(
                 icon: Icons.battery_saver_outlined,
                 title: 'Battery: Unrestricted',
-                help: 'Warna phone background mein app band kar sakta hai aur alert late ya gayab ho sakta hai.',
+                help: 'Otherwise the phone may close the app in the background, and alerts can be late or missing.',
                 ok: _battery,
-                actionLabel: 'Allow karein',
+                actionLabel: 'Allow',
                 onAction: () => _ask(Permission.ignoreBatteryOptimizations.request),
               ),
               const SizedBox(height: 8),
@@ -181,22 +181,22 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Is phone ka alert',
+                            const Text('Alerts on this phone',
                                 style: TextStyle(fontWeight: FontWeight.w800, color: kInk)),
                             const SizedBox(height: 2),
                             Text(
                               !pushOn
-                                  ? 'Is app mein push setup nahi. App khuli ho tab order ka haal khud taza hota rehta hai.'
+                                  ? 'Push is not set up in this app. While the app is open, order status refreshes automatically.'
                                   : (Push.registered
-                                      ? 'Server se juda hua hai.'
-                                      : 'Abhi server se nahi juda (internet ya login).'),
+                                      ? 'Connected to the server.'
+                                      : 'Not connected to the server yet (internet or login).'),
                               style: const TextStyle(fontSize: 13, color: kMuted),
                             ),
                             if (pushOn && !Push.registered) ...[
                               const SizedBox(height: 6),
                               OutlinedButton(
                                 onPressed: _linking ? null : _relink,
-                                child: Text(_linking ? 'Jor raha hai...' : 'Dobara jorein'),
+                                child: Text(_linking ? 'Connecting...' : 'Reconnect'),
                               ),
                             ],
                           ],
@@ -206,15 +206,15 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
                   ),
                 ),
               ),
-              const SectionHeader(title: 'Offers ke alert'),
+              const SectionHeader(title: 'Offer alerts'),
               _item(
                 icon: Icons.local_offer_outlined,
                 title: 'Offers channel',
-                help: 'Naye coupon / offers ka alert alag hai. Band karna ho to App ki settings > Notifications > Offers '
-                    'band kar dein; order ke alert phir bhi aate rahenge.',
+                help: 'Alerts for new coupons / offers are separate. To turn them off, go to App settings > Notifications > Offers '
+                    'and switch it off; order alerts will still arrive.',
                 ok: _offers,
-                okLabel: 'Chalu hai',
-                actionLabel: 'Chalu karein',
+                okLabel: 'On',
+                actionLabel: 'Turn on',
                 onAction: () => openAppSettings(),
               ),
               const SectionHeader(title: 'Xiaomi / Oppo / Vivo / Huawei / Samsung'),
@@ -223,9 +223,9 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
                   padding: const EdgeInsets.all(14),
                   child: Text(
                     '1. Settings > Apps > $kAppName > Battery > Unrestricted (No restrictions)\n'
-                    '2. "Autostart" / "Auto-launch" on karein\n'
-                    '3. Recent apps mein app ko lock (pin) karein\n'
-                    '4. Recent apps se swipe karke band na karein - minimize theek hai',
+                    '2. Turn on "Autostart" / "Auto-launch"\n'
+                    '3. Lock (pin) the app in Recent apps\n'
+                    '4. Do not swipe the app away from Recent apps - minimizing is fine',
                     style: const TextStyle(height: 1.5, color: kInk),
                   ),
                 ),
@@ -236,7 +236,7 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
                   await openAppSettings();
                 },
                 icon: const Icon(Icons.settings_outlined),
-                label: const Text('App ki settings kholein'),
+                label: const Text('Open app settings'),
               ),
               const SizedBox(height: 30),
             ],

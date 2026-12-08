@@ -1,8 +1,8 @@
 import '../utils.dart';
 import 'cart.dart';
 
-/// Server ke `api/customer/checkout/`, `coupon/...`, `orders/place/` jawab ke hisse (Phase C8).
-/// Sab fields safe parse hote hain (null / ghalat type par crash nahi).
+/// Parts of the server's `api/customer/checkout/`, `coupon/...` and `orders/place/` responses (Phase C8).
+/// All fields are parsed safely (no crash on null / wrong type).
 
 class CheckoutAddress {
   final int id;
@@ -39,7 +39,7 @@ class CheckoutAddress {
         fullAddress: s(j['full_address']),
       );
 
-  String get typeLabel => type == 'office' ? 'Office' : (type == 'other' ? 'Doosra' : 'Ghar');
+  String get typeLabel => type == 'office' ? 'Office' : (type == 'other' ? 'Other' : 'Home');
 }
 
 class DeliveryOption {
@@ -149,7 +149,7 @@ class CheckoutBill {
         deliveryIsFree: toB(j['delivery_is_free']),
       );
 
-  /// Delivery ki jo raqam customer ko dena hai (free coupon ke baad 0).
+  /// The delivery amount the customer has to pay (0 after a free-delivery coupon).
   double get deliveryPayable => (deliveryFee - deliveryWaived).clamp(0, double.infinity).toDouble();
 }
 
@@ -210,7 +210,7 @@ class CheckoutData {
   }
 }
 
-/// `coupon/apply/` aur `coupon/remove/` ka jawab.
+/// Response of `coupon/apply/` and `coupon/remove/`.
 class CouponResult {
   final CouponInfo coupon;
   final CheckoutBill bill;
@@ -225,7 +225,7 @@ class CouponResult {
       );
 }
 
-/// Ban gaya order (success screen ke liye).
+/// The order that was created (for the success screen).
 class PlacedOrder {
   final int id;
   final String orderNo;

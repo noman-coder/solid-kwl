@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/empty_state.dart';
 
-/// Jis tab ka kaam abhi baqi hai: "Jald aa raha hai" (aglay phases mein asli screen se badal jayega).
+/// For a tab that is not built yet: "Coming soon" (it will be replaced by the real screen in later phases).
 class PlaceholderTab extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -12,7 +12,7 @@ class PlaceholderTab extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
-    this.message = 'Yeh hissa jald aa raha hai.',
+    this.message = 'This section is coming soon.',
     this.action,
   });
 

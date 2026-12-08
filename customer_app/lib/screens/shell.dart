@@ -20,11 +20,11 @@ import 'order_detail.dart';
 import 'orders_tab.dart';
 import 'stores_tab.dart';
 
-/// App ka main screen: 5 tabs (Home, Stores, Cart, Orders, Account).
-/// Guest (bina login) bhi sab tabs dekh sakta hai; login sirf checkout / orders / account jaisi jagah par maanga jata hai.
-/// Home, Stores (C5), Cart (C7), Orders (C9) aur Account tab bhare hue hain.
-/// Phase C11: push (in-app banner, notification tap -> Order Detail, ijazat ka screen) yahin se judta hai.
-/// Phase C16: har tab ke app bar mein bell (login par) - na-parhi notifications ka badge, tap par inbox.
+/// Main screen of the app: 5 tabs (Home, Stores, Cart, Orders, Account).
+/// Guests (not logged in) can see all tabs too; login is only asked for at places like checkout / orders / account.
+/// The Home, Stores (C5), Cart (C7), Orders (C9) and Account tabs are filled in.
+/// Phase C11: push (in-app banner, notification tap -> Order Detail, permission screen) is wired in here.
+/// Phase C16: a bell in every tab's app bar (when logged in) - badge for unread notifications, tap opens the inbox.
 class CustomerShell extends StatefulWidget {
   const CustomerShell({super.key});
 
@@ -35,7 +35,7 @@ class CustomerShell extends StatefulWidget {
 class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserver {
   StreamSubscription<AppEvent>? _sub;
   AppState? _state;
-  PushTarget? _pendingOpen; // tap hua par customer abhi load nahi hua
+  PushTarget? _pendingOpen; // tapped, but the customer has not loaded yet
   bool _permChecked = false;
 
   static const _titles = ['Home', 'Stores', 'Cart', 'Orders', 'Account'];
@@ -44,7 +44,7 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Push: app khuli ho to banner, notification par tap to sahi screen (teeno haalat: band / background / khuli)
+    // Push: banner if the app is open, correct screen on notification tap (all three states: closed / background / open)
     Push.onMessage = _onPushMessage;
     Push.onOpen = _openTarget;
     _pendingOpen = Push.takePendingOpen();
@@ -74,20 +74,20 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    // App wapas khuli: order screens taza + push token server tak (net band tha to ab pahunch jaye)
+    // App is back in the foreground: refresh order screens + push token to the server (so it gets through if the internet was off)
     if (s == AppLifecycleState.resumed && mounted) {
       final st = AppScope.read(context);
       if (st.loggedIn) {
         st.ordersChanged();
         unawaited(Push.sync());
-        unawaited(st.refreshUnread()); // bell ka badge
+        unawaited(st.refreshUnread()); // bell badge
       }
     }
   }
 
   // ------------------------------------------------------------------ push
 
-  /// State badli: tap ka intezar ho to kholo, aur login hote hi ek dafa notification ki ijazat ka screen.
+  /// State changed: open the pending tap target, and show the notification permission screen once right after login.
   void _afterState(AppState st) {
     final loggedIn = st.loggedIn;
     if (!loggedIn) {
@@ -105,40 +105,40 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
     }
   }
 
-  /// App khuli hai aur push aayi: order screens taza + in-app banner (offers channel band ho to banner nahi).
+  /// App is open and a push arrived: refresh order screens + in-app banner (no banner if the offers channel is off).
   Future<void> _onPushMessage(PushTarget t) async {
     if (!mounted) return;
     final st = AppScope.read(context);
     if (!st.loggedIn) return;
     st.ordersChanged();
-    st.notificationArrived(); // inbox mein nayi entry: bell ka badge + khuli inbox taza
-    if (t.isOffer && !await Push.channelOn(Push.offersChannel)) return; // customer ne Offers band kiye hain
+    st.notificationArrived(); // new inbox entry: bell badge + refresh the open inbox
+    if (t.isOffer && !await Push.channelOn(Push.offersChannel)) return; // the customer turned Offers off
     if (!mounted) return;
     HapticFeedback.mediumImpact();
     InAppBanner.show(
       context,
-      title: t.title.isEmpty ? (t.hasOrder ? 'Order ka naya update' : 'Naya alert') : t.title,
+      title: t.title.isEmpty ? (t.hasOrder ? 'New order update' : 'New alert') : t.title,
       body: t.body,
       highlight: !t.isOffer,
       onTap: () => _openTarget(t),
     );
   }
 
-  /// Notification / banner par tap: order detail (ya Home) kholo.
+  /// Tap on a notification / banner: open order detail (or Home).
   void _openTarget(PushTarget t) {
     if (!mounted) return;
     final st = AppScope.read(context);
     if (st.sessionLoading) {
-      _pendingOpen = t; // customer abhi load ho raha hai: load hote hi khulega
+      _pendingOpen = t; // the customer is still loading: it will open as soon as it loads
       return;
     }
-    if (!st.loggedIn) return; // logout / guest: kholne ko kuch nahi
+    if (!st.loggedIn) return; // logged out / guest: nothing to open
     InAppBanner.hide();
     final nav = Navigator.of(context);
-    nav.popUntil((r) => r.isFirst); // pehle se khula detail / sheet band
+    nav.popUntil((r) => r.isFirst); // close any detail / sheet that is already open
     if (t.hasOrder) {
       st.goTab(3);
-      st.ordersChanged(); // list bhi taza
+      st.ordersChanged(); // refresh the list too
       unawaited(nav.push<void>(
         MaterialPageRoute<void>(builder: (_) => OrderDetailScreen(orderId: t.orderId, orderNo: t.orderNo)),
       ));
@@ -147,7 +147,7 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
     }
   }
 
-  /// Login ke baad ek dafa: notification ki ijazat ka saaf screen (Android 13+). "Baad mein" par dobara nahi aata.
+  /// Once after login: a clear notification permission screen (Android 13+). It does not come back after "Later".
   Future<void> _askNotifications() async {
     await Push.init();
     if (!mounted || !Push.ready) return;
@@ -174,7 +174,7 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
     final state = AppScope.of(context);
     final tab = state.tab;
     return PopScope(
-      // Home par nahi hain to back dabane se pehle Home tab, phir app band
+      // If not on Home, Back goes to the Home tab first, then closes the app
       canPop: tab == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) state.goTab(0);
@@ -255,7 +255,7 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
   }
 }
 
-/// Cart tab ka icon; items hon to badge.
+/// Cart tab icon; shows a badge when there are items.
 class _CartIcon extends StatelessWidget {
   final int count;
   final bool selected;
@@ -269,7 +269,7 @@ class _CartIcon extends StatelessWidget {
   }
 }
 
-/// App bar ka bell; na-parhi notifications hon to badge.
+/// App bar bell; shows a badge when there are unread notifications.
 class _BellIcon extends StatelessWidget {
   final int count;
   const _BellIcon({required this.count});

@@ -14,8 +14,8 @@ import '../widgets/wishlist_tile.dart';
 import 'product_detail.dart';
 import 'store_detail.dart';
 
-/// Pasandida (Phase C12): do tab - Products (wishlist) aur Stores. Account tab se khulta hai.
-/// Pull-to-refresh, skeleton, error + retry, khali halat. Dil dabane se item foran hat jata hai ('Wapas' se undo).
+/// Favorites (Phase C12): two tabs - Products (wishlist) and Stores. Opened from the Account tab.
+/// Pull-to-refresh, skeleton, error + retry, empty state. Tapping the heart removes the item immediately ('Undo').
 class FavoritesScreen extends StatelessWidget {
   /// 0 = Products, 1 = Stores.
   final int initialTab;
@@ -29,7 +29,7 @@ class FavoritesScreen extends StatelessWidget {
       initialIndex: initialTab.clamp(0, 1).toInt(),
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Pasandida'),
+          title: const Text('Favorites'),
           bottom: const TabBar(
             labelColor: kOrangeDark,
             indicatorColor: kOrange,
@@ -40,9 +40,9 @@ class FavoritesScreen extends StatelessWidget {
         body: !state.loggedIn
             ? EmptyState(
                 icon: Icons.favorite_border_rounded,
-                title: 'Login karein',
-                message: 'Pasandida dekhne ke liye apne account mein login karein.',
-                action: OutlinedButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Wapas')),
+                title: 'Log in',
+                message: 'Log in to your account to see your favorites.',
+                action: OutlinedButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Go back')),
               )
             : const TabBarView(children: [_WishlistTab(), _FavoriteStoresTab()]),
       ),
@@ -77,7 +77,7 @@ class _WishlistTabState extends State<_WishlistTab> with AutomaticKeepAliveClien
     });
   }
 
-  /// `silent`: purani list dikhti rahe (undo / pull-to-refresh), skeleton nahi.
+  /// `silent`: keep showing the old list (undo / pull-to-refresh), no skeleton.
   Future<void> _load({bool silent = false}) async {
     final seq = ++_seq;
     if (!silent && _items.isEmpty) setState(() => _loading = true);
@@ -88,7 +88,7 @@ class _WishlistTabState extends State<_WishlistTab> with AutomaticKeepAliveClien
     } on ApiException catch (e) {
       err = e;
     } catch (_) {
-      err = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+      err = ApiException('Something went wrong. Please try again.', 0);
     }
     if (!mounted || seq != _seq) return;
     setState(() {
@@ -108,7 +108,7 @@ class _WishlistTabState extends State<_WishlistTab> with AutomaticKeepAliveClien
 
   void _onHeart(WishlistItem it, bool saved) {
     if (saved) {
-      _load(silent: true); // undo: item wapas list mein
+      _load(silent: true); // undo: the item is back in the list
     } else {
       setState(() => _items = _items.where((e) => e.card.id != it.card.id).toList());
     }
@@ -125,23 +125,23 @@ class _WishlistTabState extends State<_WishlistTab> with AutomaticKeepAliveClien
       final e = _error!;
       body = EmptyState(
         icon: e.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: 'Pasandida nahi aa saka',
+        title: 'Could not load favorites',
         message: e.message,
-        action: FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+        action: FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     } else if (_items.isEmpty) {
       body = EmptyState(
         icon: Icons.favorite_border_rounded,
-        title: 'Abhi koi pasandida product nahi',
+        title: 'No favorite products yet',
         message: _hidden > 0
-            ? 'Aap ke $_hidden pasandida products abhi available nahi hain.'
-            : 'Kisi bhi product ke dil par dabayein, woh yahan save ho jayega.',
+            ? 'Your $_hidden favorite ${_hidden == 1 ? 'product is' : 'products are'} currently unavailable.'
+            : 'Tap the heart on any product and it will be saved here.',
         action: FilledButton(
           onPressed: () {
             Navigator.of(context).popUntil((r) => r.isFirst);
             state.goTab(1);
           },
-          child: const Text('Stores dekhein'),
+          child: const Text('Browse stores'),
         ),
       );
     } else {
@@ -153,7 +153,7 @@ class _WishlistTabState extends State<_WishlistTab> with AutomaticKeepAliveClien
           if (i == _items.length) {
             return Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('$_hidden aur pasandida products abhi available nahi (store ne hata diye).',
+              child: Text('$_hidden more favorite ${_hidden == 1 ? 'product is' : 'products are'} currently unavailable (removed by the store).',
                   textAlign: TextAlign.center, style: const TextStyle(color: kMuted, fontSize: 12.5)),
             );
           }
@@ -214,7 +214,7 @@ class _FavoriteStoresTabState extends State<_FavoriteStoresTab> with AutomaticKe
     } on ApiException catch (e) {
       err = e;
     } catch (_) {
-      err = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+      err = ApiException('Something went wrong. Please try again.', 0);
     }
     if (!mounted || seq != _seq) return;
     setState(() {
@@ -250,21 +250,21 @@ class _FavoriteStoresTabState extends State<_FavoriteStoresTab> with AutomaticKe
       final e = _error!;
       body = EmptyState(
         icon: e.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: 'Pasandida stores nahi aa sake',
+        title: 'Could not load favorite stores',
         message: e.message,
-        action: FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+        action: FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     } else if (_stores.isEmpty) {
       body = EmptyState(
         icon: Icons.storefront_outlined,
-        title: 'Abhi koi pasandida store nahi',
-        message: 'Kisi bhi store ke dil par dabayein, woh yahan save ho jayega.',
+        title: 'No favorite stores yet',
+        message: 'Tap the heart on any store and it will be saved here.',
         action: FilledButton(
           onPressed: () {
             Navigator.of(context).popUntil((r) => r.isFirst);
             state.openStores();
           },
-          child: const Text('Stores dekhein'),
+          child: const Text('Browse stores'),
         ),
       );
     } else {

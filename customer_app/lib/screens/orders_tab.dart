@@ -13,22 +13,22 @@ import '../widgets/skeleton.dart';
 import 'login.dart';
 import 'order_detail.dart';
 
-/// Ek tab (Chal rahe / Purane) ki list ki halat.
+/// List state for one tab (Active / Past).
 class _Pane {
   List<OrderRow> items = [];
   int page = 1;
   bool hasMore = false;
-  bool loading = false; // pehla page aa raha hai (skeleton)
+  bool loading = false; // first page is loading (skeleton)
   bool loadingMore = false;
   bool moreFailed = false;
   bool loaded = false;
   ApiException? error;
-  int seq = 0; // purane (der se aaye) jawab ignore karne ke liye
+  int seq = 0; // used to ignore old (late) responses
 }
 
-/// Orders tab (Phase C9): Chal rahe / Purane, order card, neeche scroll par agla page, pull-to-refresh,
-/// skeleton, error + retry, net band par aakhri save kiya hua pehla page.
-/// Tab khulte hi taza ho jata hai; khula rahe to chal rahe orders har 30 second mein khud taza hote hain.
+/// Orders tab (Phase C9): Active / Past, order card, next page on scroll down, pull-to-refresh,
+/// skeleton, error + retry, and the last saved first page when offline.
+/// It refreshes as soon as the tab opens; while it stays open, active orders refresh on their own every 30 seconds.
 class OrdersTab extends StatefulWidget {
   const OrdersTab({super.key});
 
@@ -37,7 +37,7 @@ class OrdersTab extends StatefulWidget {
 }
 
 class _OrdersTabState extends State<OrdersTab> {
-  static const int _tabIndex = 3; // shell mein Orders ka number
+  static const int _tabIndex = 3; // index of Orders in the shell
   static const Duration _poll = Duration(seconds: 30);
 
   final Map<String, _Pane> _panes = {'active': _Pane(), 'past': _Pane()};
@@ -47,7 +47,7 @@ class _OrdersTabState extends State<OrdersTab> {
   int _pastCount = 0;
   bool _wasVisible = false;
   bool _wasLoggedIn = false;
-  int _seenVersion = 0; // AppState.ordersVersion (push aane par barhta hai)
+  int _seenVersion = 0; // AppState.ordersVersion (increases when a push arrives)
   Timer? _timer;
 
   _Pane get _pane => _panes[_tab]!;
@@ -80,12 +80,12 @@ class _OrdersTabState extends State<OrdersTab> {
       _reset();
     } else if (loggedIn && (justShown || (visible && justLoggedIn))) {
       final silent = _pane.items.isNotEmpty;
-      // build ke dauran setState na ho: frame ke baad load
+      // avoid setState during build: load after the frame
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _load(_tab, silent: silent);
       });
     } else if (loggedIn && versionChanged) {
-      // push aayi / app wapas khuli: chal rahe (aur khule hue purane) orders chupke se taza
+      // push arrived / app resumed: quietly refresh active (and any opened past) orders
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _load('active', silent: true);
@@ -173,7 +173,7 @@ class _OrdersTabState extends State<OrdersTab> {
       if (!mounted || seq != p.seq) return;
       setState(() {
         p.loading = false;
-        if (p.items.isEmpty) p.error = ApiException('Orders nahi aa sakay. Dobara koshish karein.', 0, code: 'network');
+        if (p.items.isEmpty) p.error = ApiException('Could not load orders. Please try again.', 0, code: 'network');
       });
     }
   }
@@ -233,11 +233,11 @@ class _OrdersTabState extends State<OrdersTab> {
     if (!state.loggedIn) {
       return EmptyState(
         icon: Icons.receipt_long_outlined,
-        title: 'Apne orders dekhein',
-        message: 'Orders dekhne aur track karne ke liye login karein.',
+        title: 'View your orders',
+        message: 'Log in to view and track your orders.',
         action: FilledButton(
           onPressed: () => ensureLoggedIn(context),
-          child: const Text('Login karein'),
+          child: const Text('Log in'),
         ),
       );
     }
@@ -248,9 +248,9 @@ class _OrdersTabState extends State<OrdersTab> {
           child: ContentWidth(
             child: Row(
               children: [
-                Expanded(child: _Seg(label: 'Chal rahe', count: _activeCount, selected: _tab == 'active', onTap: () => _switchTab('active'))),
+                Expanded(child: _Seg(label: 'Active', count: _activeCount, selected: _tab == 'active', onTap: () => _switchTab('active'))),
                 const SizedBox(width: 10),
-                Expanded(child: _Seg(label: 'Purane', count: _pastCount, selected: _tab == 'past', onTap: () => _switchTab('past'))),
+                Expanded(child: _Seg(label: 'Past', count: _pastCount, selected: _tab == 'past', onTap: () => _switchTab('past'))),
               ],
             ),
           ),
@@ -271,9 +271,9 @@ class _OrdersTabState extends State<OrdersTab> {
     if (p.error != null && p.items.isEmpty) {
       return EmptyState(
         icon: p.error!.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: p.error!.isNetwork ? 'Internet nahi hai' : 'Orders nahi khul sakay',
+        title: p.error!.isNetwork ? 'No internet connection' : 'Could not open orders',
         message: p.error!.message,
-        action: FilledButton(onPressed: () => _load(_tab), child: const Text('Dobara koshish karein')),
+        action: FilledButton(onPressed: () => _load(_tab), child: const Text('Try again')),
       );
     }
     if (p.items.isEmpty) {
@@ -283,10 +283,10 @@ class _OrdersTabState extends State<OrdersTab> {
         onRefresh: () => _load(_tab, silent: true),
         child: EmptyState(
           icon: Icons.receipt_long_outlined,
-          title: active ? 'Koi order chal nahi raha' : 'Abhi koi purana order nahi',
-          message: active ? 'Naya order dein, yahan live status nazar aayega.' : 'Deliver ya cancel hue orders yahan milenge.',
+          title: active ? 'No active orders' : 'No past orders yet',
+          message: active ? 'Place an order and its live status will show up here.' : 'Delivered and cancelled orders will appear here.',
           action: active
-              ? FilledButton(onPressed: () => state.goTab(0), child: const Text('Shopping shuru karein'))
+              ? FilledButton(onPressed: () => state.goTab(0), child: const Text('Start shopping'))
               : null,
         ),
       );
@@ -309,7 +309,7 @@ class _OrdersTabState extends State<OrdersTab> {
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Center(
                   child: p.moreFailed
-                      ? TextButton(onPressed: () => _loadMore(_tab), child: const Text('Aur orders load karein'))
+                      ? TextButton(onPressed: () => _loadMore(_tab), child: const Text('Load more orders'))
                       : const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.4)),
                 ),
               );
@@ -323,7 +323,7 @@ class _OrdersTabState extends State<OrdersTab> {
   }
 }
 
-/// Do hisson wala selector ka ek hissa: "Chal rahe (2)".
+/// One half of the two-part selector: "Active (2)".
 class _Seg extends StatelessWidget {
   final String label;
   final int count;

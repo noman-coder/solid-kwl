@@ -11,7 +11,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/notice_card.dart';
 import '../widgets/skeleton.dart';
 
-/// Phase C15: profile edit. Phone badla nahi ja sakta; email badli to dobara verify hoga.
+/// Phase C15: edit profile. The phone number cannot be changed; if the email changes it must be verified again.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -83,7 +83,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       initialDate: _dob ?? DateTime(now.year - 25),
       firstDate: DateTime(1900),
       lastDate: now,
-      helpText: 'Tareekh-e-paidaish',
+      helpText: 'Date of birth',
     );
     if (d != null) setState(() => _dob = d);
   }
@@ -92,11 +92,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final name = _name.text.trim();
     final email = _email.text.trim();
     if (name.length < 3) return setState(() {
-      _error = 'Poora naam likhein (kam az kam 3 harf).';
+      _error = 'Enter your full name (at least 3 letters).';
       _errorCode = 'name';
     });
     if (!isValidEmail(email)) return setState(() {
-      _error = 'Sahi email likhein.';
+      _error = 'Enter a valid email.';
       _errorCode = 'email';
     });
     setState(() {
@@ -109,7 +109,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final p = await Api.saveProfile(name: name, email: email, gender: _gender, dateOfBirth: _dobText);
       if (!mounted) return;
       state.setCustomer(p.customer);
-      state.say('Profile save ho gayi.');
+      state.say('Profile saved.');
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -124,16 +124,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Meri profile')),
+      appBar: AppBar(title: const Text('My profile')),
       body: SafeArea(
         child: _loading
             ? const Padding(padding: EdgeInsets.all(16), child: SkeletonList(count: 4, height: 64))
             : _data == null
                 ? EmptyState(
                     icon: Icons.cloud_off_rounded,
-                    title: 'Profile nahi khul saki',
+                    title: 'Could not open profile',
                     message: _loadError,
-                    action: FilledButton(onPressed: _load, child: const Text('Dobara koshish')),
+                    action: FilledButton(onPressed: _load, child: const Text('Try again')),
                   )
                 : _form(),
       ),
@@ -155,7 +155,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 textInputAction: TextInputAction.next,
                 maxLength: 100,
                 decoration: InputDecoration(
-                  labelText: 'Poora naam',
+                  labelText: 'Full name',
                   counterText: '',
                   prefixIcon: const Icon(Icons.person_outline),
                   errorText: _errorCode == 'name' ? _error : null,
@@ -166,7 +166,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 initialValue: c.phone,
                 enabled: false,
                 decoration: const InputDecoration(
-                  labelText: 'Phone (badla nahi ja sakta)',
+                  labelText: 'Phone (cannot be changed)',
                   prefixIcon: Icon(Icons.phone_outlined),
                 ),
               ),
@@ -178,17 +178,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 decoration: InputDecoration(
                   labelText: 'Email',
                   prefixIcon: const Icon(Icons.mail_outline),
-                  helperText: 'Email badli to dobara verify karni hogi.',
+                  helperText: 'If you change your email, you will need to verify it again.',
                   errorText: (_errorCode == 'email' || _errorCode == 'email_exists') ? _error : null,
                 ),
               ),
               const SizedBox(height: 16),
-              const Text('Gender (zaroori nahi)', style: TextStyle(fontWeight: FontWeight.w700, color: kInk)),
+              const Text('Gender (optional)', style: TextStyle(fontWeight: FontWeight.w700, color: kInk)),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 children: [
-                  for (final g in const [['male', 'Mard'], ['female', 'Aurat'], ['other', 'Doosra']])
+                  for (final g in const [['male', 'Male'], ['female', 'Female'], ['other', 'Other']])
                     ChoiceChip(
                       label: Text(g[1]),
                       selected: _gender == g[0],
@@ -201,19 +201,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
               OutlinedButton.icon(
                 onPressed: _pickDob,
                 icon: const Icon(Icons.cake_outlined),
-                label: Text(_dob == null ? 'Tareekh-e-paidaish (zaroori nahi)' : dateText(_dobText)),
+                label: Text(_dob == null ? 'Date of birth (optional)' : dateText(_dobText)),
               ),
               if (_dob != null)
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton(onPressed: () => setState(() => _dob = null), child: const Text('Tareekh hatao')),
+                  child: TextButton(onPressed: () => setState(() => _dob = null), child: const Text('Clear date')),
                 ),
               if (_error != null && !const ['name', 'email', 'email_exists'].contains(_errorCode)) ...[
                 const SizedBox(height: 8),
                 NoticeCard(level: NoticeLevel.error, text: _error!),
               ],
               const SizedBox(height: 20),
-              BusyButton(label: 'Save karein', busy: _saving, onPressed: _save, icon: Icons.check_rounded),
+              BusyButton(label: 'Save', busy: _saving, onPressed: _save, icon: Icons.check_rounded),
             ],
           ),
         ),

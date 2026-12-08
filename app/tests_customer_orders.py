@@ -3,7 +3,7 @@ Phase C9 tests: api/customer/orders/ (list), orders/{id}/ (detail), cancel/, reo
 
 Run:  python manage.py test app.tests_customer_orders -v 2
 
-Cache locmem par override hai (Redis ki zaroorat nahi). Koi nayi migration nahi.
+Cache is overridden with locmem (no Redis needed). No new migration.
 """
 from decimal import Decimal
 from unittest import mock
@@ -245,7 +245,7 @@ class OrderDetailTests(OrdersBase):
         self.assertTrue(d['trackable'])
         self.assertTrue(d['timeline'][3]['done'])
 
-        # delivered ke baad rider ka phone nahi
+        # no rider phone after delivery
         SaleOrder.objects.filter(pk=o.pk).update(status='delivered')
         DeliveryInfo.objects.filter(pk=di.pk).update(status='delivered', delivered_at=timezone.now())
         d = self.detail(o).json()['order']
@@ -328,7 +328,7 @@ class OrderCancelTests(OrdersBase):
         r = self.act(CANCEL, o)
         self.assertEqual(r.status_code, 409)
         self.assertEqual(r.json()['code'], 'not_cancellable')
-        self.assertIn('store se rabta', r.json()['error'].lower())
+        self.assertIn('contact the store', r.json()['error'].lower())
         o.refresh_from_db()
         self.assertEqual(o.status, 'confirmed')
 
@@ -359,7 +359,7 @@ class OrderCancelTests(OrdersBase):
         self.assertTrue(self.detail(self.make_order()).json()['order']['can_cancel'])
         d = self.detail(self.make_order(status='confirmed')).json()['order']
         self.assertFalse(d['can_cancel'])
-        self.assertIn('rabta', d['cancel_hint'])
+        self.assertIn('contact the store', d['cancel_hint'])
 
 
 class OrderReorderTests(OrdersBase):
@@ -393,7 +393,7 @@ class OrderReorderTests(OrdersBase):
         Inventory.objects.filter(product=self.p).update(stock=0)
         d = self.act(REORDER, o).json()
         self.assertEqual(d['added'], 1)
-        self.assertEqual(d['skipped'], [{'name': 'Cola', 'reason': 'Stock khatam'}])
+        self.assertEqual(d['skipped'], [{'name': 'Cola', 'reason': 'Out of stock'}])
         self.assertEqual(self.cart()['count'], 2)
 
     def test_inactive_product_skipped(self):
@@ -430,7 +430,7 @@ class OrderReorderTests(OrdersBase):
         self.assertEqual(r.status_code, 409)
         self.assertEqual(r.json()['code'], 'cart_not_empty')
         self.assertEqual(r.json()['cart_count'], 4)
-        self.assertEqual(self.cart()['count'], 4)           # abhi kuch nahi badla
+        self.assertEqual(self.cart()['count'], 4)           # nothing changed yet
         r = self.act(REORDER, o, {'replace_cart': True})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.cart()['count'], 2)

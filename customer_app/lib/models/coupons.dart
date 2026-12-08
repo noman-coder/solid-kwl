@@ -1,9 +1,9 @@
 import '../utils.dart';
 import 'products.dart';
 
-/// Server ke `api/customer/coupons/` aur `api/customer/offers/` jawab ke hisse (Phase C13). Sab fields safe parse hote hain.
+/// Parts of the server's `api/customer/coupons/` and `api/customer/offers/` responses (Phase C13). All fields are parsed safely.
 
-/// Ek coupon (available / used / expired teeno tab mein yahi shakal; fazool fields khali rehte hain).
+/// One coupon (the same shape in all three tabs: available / used / expired; unused fields stay empty).
 class CouponEntry {
   final int id;
   final String code;
@@ -18,18 +18,18 @@ class CouponEntry {
   final String storeName;
   final List<String> terms;
 
-  /// Sirf `for_cart=1` par: null = cart khali (pata nahi), true = lagta hai, false = nahi (wajah `reason` mein).
+  /// Only with `for_cart=1`: null = cart is empty (unknown), true = applies, false = does not apply (the reason is in `reason`).
   final bool? usable;
   final String reason;
   final double saving;
 
-  /// Used tab: kis order par, kab, cancel to nahi hua.
+  /// Used tab: on which order, when, and whether it was cancelled.
   final DateTime? usedAt;
   final int orderId;
   final String orderNo;
   final bool cancelled;
 
-  /// Used / Expired tab ka chhota paigham, aur expired ki wajah (expired / used_up).
+  /// Short message for the Used / Expired tab, and the reason it expired (expired / used_up).
   final String note;
   final String expiredReason;
 
@@ -120,13 +120,13 @@ class CouponListData {
   }
 }
 
-/// Offer wala product: normal product card + offer % + khatam hone ka waqt.
+/// A product with an offer: the normal product card + offer % + the end time.
 class OfferItem {
   final ProductItem item;
   final double offerPercent;
   final int maxQty;
 
-  /// Khatam hone ka waqt. Server ke `ends_in_seconds` se phone ki ghari ke hisab se (ghari ghalat ho to bhi theek).
+  /// The end time. Computed from the server's `ends_in_seconds` against the phone's clock (so it is correct even if the phone clock is wrong).
   final DateTime? endsAt;
 
   const OfferItem({required this.item, required this.offerPercent, required this.maxQty, required this.endsAt});
@@ -146,7 +146,7 @@ class OfferItem {
     );
   }
 
-  /// "2 din baqi" (khatam ho gaya ho to null).
+  /// Time left, e.g. "2 days left" (null if it has ended).
   Duration? get left {
     final e = endsAt;
     if (e == null) return null;

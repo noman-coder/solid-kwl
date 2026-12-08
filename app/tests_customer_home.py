@@ -3,7 +3,7 @@ Phase C4 tests: api/customer/home/, areas/, area/, location/.
 
 Run:  python manage.py test app.tests_customer_home -v 2
 
-Cache locmem par override hai (Redis ki zaroorat nahi).
+Cache is overridden with locmem (no Redis needed).
 """
 import json
 from datetime import timedelta
@@ -112,7 +112,7 @@ class HomeTests(HomeBase):
     def test_logged_in_default_area_from_address(self):
         make_store('Lahore Shop', city='Lahore')
         make_store('Khanewal Shop', city='Khanewal')
-        d = self.get(token=self.token()).json()           # make_customer ka default address Lahore
+        d = self.get(token=self.token()).json()           # make_customer's default address is Lahore
         self.assertEqual(d['area'], 'Lahore')
         self.assertEqual(d['area_source'], 'address')
         self.assertEqual([s['name'] for s in d['stores']], ['Lahore Shop'])
@@ -125,7 +125,7 @@ class HomeTests(HomeBase):
         self.assertEqual([s['name'] for s in stores], ['Zzz Open', 'Aaa Closed'])
         closed = stores[1]
         self.assertFalse(closed['is_open'])
-        self.assertIn('abhi band hai', closed['closed_message'])
+        self.assertIn('is currently closed', closed['closed_message'])
         self.assertEqual(stores[0]['closed_message'], '')
 
     def test_distance_only_with_location_and_no_coordinates_leak(self):
@@ -175,9 +175,9 @@ class HomeTests(HomeBase):
         RecentlyViewed.objects.create(customer=self.b.customer, product=p)
         d = self.get(token=self.token(), area='Lahore').json()
         self.assertEqual([x['id'] for x in d['recently_viewed']], [p.pk])
-        # guest ko kuch nahi
+        # nothing for guests
         self.assertEqual(self.get(area='Lahore').json()['recently_viewed'], [])
-        # doosre customer ka view ka record A ko na dikhe
+        # another customer's view record must not show to A
         d_b = self.get(token=self.token('03002222222'), area='Khanewal').json()
         self.assertEqual(d_b['recently_viewed'], [])
 
@@ -223,7 +223,7 @@ class AreaTests(HomeBase):
         make_store('Gulberg Shop', city='Lahore', areas='Gulberg')
         make_store('Other Shop', city='Khanewal')
         d = self.post('customer_api_area_set', {'area': '  Gulberg   (Lahore) '}).json()
-        self.assertEqual(d['area'], 'Gulberg (Lahore)')          # extra spaces saaf
+        self.assertEqual(d['area'], 'Gulberg (Lahore)')          # extra spaces trimmed
         self.assertTrue(d['known'])
         self.assertEqual(d['stores_count'], 1)
 

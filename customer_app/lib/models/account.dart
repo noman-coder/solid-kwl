@@ -1,13 +1,13 @@
 import '../utils.dart';
 import 'customer.dart';
 
-/// Server ke `profile/`, `addresses/` jawab ke hisse (Phase C15).
+/// Parts of the server's `profile/` and `addresses/` responses (Phase C15).
 
-/// Profile screen ka data: customer + gender / tareekh-e-paidaish.
+/// Profile screen data: customer + gender / date of birth.
 class ProfileData {
   final Customer customer;
-  final String gender; // male / female / other / khali
-  final String dateOfBirth; // YYYY-MM-DD ya khali
+  final String gender; // male / female / other / empty
+  final String dateOfBirth; // YYYY-MM-DD or empty
   final int addressesCount;
   final bool locationSet;
 
@@ -28,7 +28,7 @@ class ProfileData {
       );
 }
 
-/// Aik saved address.
+/// One saved address.
 class SavedAddress {
   final int id;
   final String type; // home / office / other
@@ -73,7 +73,7 @@ class SavedAddress {
         fullAddress: s(j['full_address']),
       );
 
-  String get typeLabel => type == 'office' ? 'Office' : (type == 'other' ? 'Doosra' : 'Ghar');
+  String get typeLabel => type == 'office' ? 'Office' : (type == 'other' ? 'Other' : 'Home');
 }
 
 class AddressListData {

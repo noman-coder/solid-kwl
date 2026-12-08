@@ -2,10 +2,10 @@ import 'dart:math' show max;
 
 import '../utils.dart';
 
-/// Server ke `api/customer/cart/...` jawab ke hisse (Phase C7). Sab fields safe parse hote hain
-/// (null / ghalat type par crash nahi).
+/// Parts of the server's `api/customer/cart/...` responses (Phase C7). All fields are parsed safely
+/// (no crash on null / wrong type).
 
-/// Cart ki ek line (ek product).
+/// One cart line (one product).
 class CartLine {
   final int productId;
   final String name;
@@ -21,7 +21,7 @@ class CartLine {
   final int storeId;
   final String storeName;
 
-  /// '' (theek) | unavailable | out_of_stock | store_closed | low_stock
+  /// '' (OK) | unavailable | out_of_stock | store_closed | low_stock
   final String issue;
   final String issueMessage;
   final bool priceChanged;
@@ -97,7 +97,7 @@ class CartStore {
       );
 }
 
-/// 'Rs 200 aur lagayein, delivery free' wali patti (sirf jahan server bheje).
+/// The 'Add Rs 200 more for free delivery' banner (only where the server sends it).
 class CartFreeDelivery {
   final double threshold;
   final double remaining;
@@ -211,7 +211,7 @@ class CartData {
     );
   }
 
-  /// Swipe se hatane par foran (server ke jawab se pehle) line hata kar dikhane ke liye. Rakam server ke jawab par theek hoti hain.
+  /// For removing a line immediately on swipe (before the server responds). The amounts are corrected from the server response.
   CartData withoutProduct(int productId) {
     final left = items.where((l) => l.productId != productId).toList();
     if (left.length == items.length) return this;
@@ -239,7 +239,7 @@ class CartData {
   }
 }
 
-/// add / update / merge ke baad: taza cart + (ho to) paigham.
+/// After add / update / merge: the fresh cart + (if any) a message.
 class CartResult {
   final CartData cart;
   final String message;

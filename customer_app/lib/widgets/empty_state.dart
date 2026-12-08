@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// Khali list / "jald aa raha hai" / error jaisi screens ke liye (icon + title + message + button).
-/// Chhoti screen / bare text size par scroll ho jata hai, overflow nahi hota.
+/// For screens like an empty list / "coming soon" / error (icon + title + message + button).
+/// Scrolls on small screens / large text sizes, never overflows.
 class EmptyState extends StatelessWidget {
   final IconData icon;
   final String title;

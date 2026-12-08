@@ -6,13 +6,13 @@ import '../utils.dart';
 import 'fav_heart.dart';
 import 'net_image.dart';
 
-/// Home ke horizontal list ka chhota product card (offer badge, band store / khatam stock ka nishan).
+/// Small product card for Home's horizontal list (offer badge, closed store / sold-out mark).
 class ProductMiniCard extends StatelessWidget {
   final ProductCard product;
   final VoidCallback? onTap;
   const ProductMiniCard({super.key, required this.product, this.onTap});
 
-  /// Is card ki kul unchai (text bara ho to barhti hai, taake overflow na ho).
+  /// Total height of this card (grows with larger text so it never overflows).
   static double heightFor(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3).toDouble();
     return 146 + 92 * scale;
@@ -60,7 +60,7 @@ class ProductMiniCard extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
-                        child: Text(!p.storeOpen ? 'Store band' : 'Khatam',
+                        child: Text(!p.storeOpen ? 'Store closed' : 'Sold out',
                             style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
                       ),
                     ),

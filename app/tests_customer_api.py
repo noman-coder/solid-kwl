@@ -4,7 +4,7 @@ token, lockout, ownership).
 
 Run:  python manage.py test app.tests_customer_api -v 2
 
-Cache locmem aur email locmem backend par override hain (Redis/SMTP ki zaroorat nahi).
+Cache and email are overridden with locmem backends (no Redis/SMTP needed).
 """
 import json
 
@@ -74,7 +74,7 @@ class RegisterTests(CustomerApiBase):
         cust = Customer.objects.get(contact_number='+923005556666')
         self.assertTrue(hasattr(cust, 'portal_profile'))
         self.assertTrue(CustomerAddress.objects.filter(customer=cust, is_default=True).exists())
-        # token se seedha me
+        # straight to "me" with the token
         me = self.client.get(reverse('customer_api_me'), HTTP_AUTHORIZATION='Bearer ' + d['token'])
         self.assertEqual(me.status_code, 200)
 
@@ -103,7 +103,7 @@ class RegisterTests(CustomerApiBase):
         self.assertEqual((r.status_code, r.json()['code']), (409, 'email_exists'))
 
     def test_vendor_phone_does_not_block_nor_leak(self):
-        # vendor ka number customer register mein chal jata hai (web jaisa), lekin vendor account chhua nahi jata
+        # a vendor's number can register as a customer (like web), but the vendor account is not touched
         v = Vendor.objects.create(name='S', contact_number=normalize_phone('03007778888'))
         VendorProfile.objects.create(vendor=v, user=User.objects.create_user('vv', 'v@x.com', PASSWORD),
                                      business_name='S')
@@ -151,7 +151,7 @@ class LoginTests(CustomerApiBase):
     def test_five_wrong_passwords_lock_even_correct_password(self):
         for _ in range(5):
             self.assertEqual(self.login(password='wrong').status_code, 401)
-        r = self.login()                      # sahi password bhi ab lock
+        r = self.login()                      # even the right password is now locked
         self.assertEqual((r.status_code, r.json()['code']), (429, 'locked'))
         self.assertIn('10 minute', r.json()['message'])
 
@@ -173,7 +173,7 @@ class LoginTests(CustomerApiBase):
         self.a.user.save()
         r = self.login()
         self.assertEqual((r.status_code, r.json()['code']), (403, 'blocked'))
-        for _ in range(7):                    # sahi password par baar baar: lock nahi lagta
+        for _ in range(7):                    # repeated correct password: no lockout
             self.assertEqual(self.login().json()['code'], 'blocked')
 
     def test_staff_account_cannot_login(self):
@@ -266,7 +266,7 @@ class OwnershipTests(CustomerApiBase):
     def test_owned_order_helper(self):
         self.assertEqual(api.owned_order_or_404(self.a, self.order_a.pk).pk, self.order_a.pk)
         with self.assertRaises(Http404):
-            api.owned_order_or_404(self.a, self.order_b.pk)       # customer A ka token B ka order nahi khol sakta
+            api.owned_order_or_404(self.a, self.order_b.pk)       # customer A's token cannot open B's order
 
     def test_owned_address_helper(self):
         addr_b = CustomerAddress.objects.filter(customer=self.b.customer).first()
@@ -310,7 +310,7 @@ class OtpTests(CustomerApiBase):
         self.assertTrue(api.is_order_verified(self.a))
         me = self.client.get(reverse('customer_api_me'), **self.bearer(self.a)).json()
         self.assertTrue(me['order_verified'])
-        self.assertFalse(api.is_order_verified(self.b))            # doosre customer par asar nahi
+        self.assertFalse(api.is_order_verified(self.b))            # no effect on the other customer
 
     def test_resend_cooldown(self):
         self.assertEqual(self.send().status_code, 200)
@@ -348,7 +348,7 @@ class OtpTests(CustomerApiBase):
     def test_otp_for_one_customer_does_not_verify_other(self):
         self.send()
         code = CustomerOTP.objects.filter(phone=self.a.customer.contact_number).latest('created_at').otp_code
-        r = self.verify(code, self.b)                  # B ke paas A ka code: B ka koi OTP hi nahi
+        r = self.verify(code, self.b)                  # B has A's code: B has no OTP at all
         self.assertEqual(r.status_code, 400)
         self.assertFalse(api.is_order_verified(self.b))
 

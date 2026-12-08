@@ -5,7 +5,7 @@ import '../theme.dart';
 import '../utils.dart';
 import 'net_image.dart';
 
-/// Home ke neeche wale products ka chhota card: ek row mein 3. Tasveer, naam, qeemat aur chhota "+" button.
+/// Small card for the products lower on Home: 3 per row. Image, name, price and a small "+" button.
 class ProductTinyCard extends StatelessWidget {
   final ProductItem item;
   final VoidCallback? onTap;
@@ -15,19 +15,19 @@ class ProductTinyCard extends StatelessWidget {
   static const double spacing = 8;
   static const int columns = 3;
 
-  /// Card ki chaurai (3 column) aur kul unchai (text scale ke hisab se, taake overflow na ho).
+  /// Card width (3 columns) and total height (based on text scale, so it never overflows).
   static double tileWidth(double available) => (available - spacing * (columns - 1)) / columns;
 
   static double extentFor(BuildContext context, double tile) {
     final scale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3).toDouble();
-    return tile * 0.86 + 62 * scale; // tasveer + naam (2 lines) + qeemat
+    return tile * 0.86 + 62 * scale; // image + name (2 lines) + price
   }
 
   @override
   Widget build(BuildContext context) {
     final p = item.card;
     final unavailable = !item.canAdd;
-    final badge = !p.storeOpen ? 'Band' : (!p.inStock ? 'Khatam' : '');
+    final badge = !p.storeOpen ? 'Closed' : (!p.inStock ? 'Sold out' : '');
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
@@ -76,7 +76,7 @@ class ProductTinyCard extends StatelessWidget {
                         height: 28,
                         child: IconButton.filled(
                           onPressed: onAdd,
-                          tooltip: 'Cart mein dalein',
+                          tooltip: 'Add to cart',
                           padding: EdgeInsets.zero,
                           style: IconButton.styleFrom(backgroundColor: kOrange, foregroundColor: Colors.white),
                           icon: const Icon(Icons.add_rounded, size: 18),

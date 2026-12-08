@@ -4,14 +4,14 @@ import '../theme.dart';
 import 'app_logo.dart';
 import 'content_width.dart';
 
-/// Login / register / forgot / OTP ka ek jaisa dhancha: upar logo + title, neeche form.
-/// Keyboard khulne par scroll hota hai; bare screen par beech mein; screen par kahin tap karne se keyboard band.
+/// Shared layout for Login / register / forgot / OTP: logo + title on top, form below.
+/// Scrolls when the keyboard opens; centered on large screens; tapping anywhere closes the keyboard.
 class AuthScaffold extends StatelessWidget {
   final String title;
   final String? subtitle;
   final List<Widget> children;
   final bool showLogo;
-  final String? appBarTitle; // diya ho to upar back wali AppBar
+  final String? appBarTitle; // if given, shows an AppBar with a back button on top
 
   const AuthScaffold({
     super.key,

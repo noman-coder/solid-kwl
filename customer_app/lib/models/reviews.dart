@@ -1,8 +1,8 @@
 import '../utils.dart';
 
-/// Server ke `orders/<id>/rate/` aur `stores/<id>/reviews/` jawab ke hisse (Phase C14).
+/// Parts of the server's `orders/<id>/rate/` and `stores/<id>/reviews/` responses (Phase C14).
 
-/// Customer ki apni di hui rating (aur vendor ka jawab agar diya ho).
+/// The customer's own rating (and the vendor's reply, if any).
 class MyReview {
   final int? vendorRating;
   final String vendorComment;
@@ -30,16 +30,16 @@ class MyReview {
       );
 }
 
-/// Rating ka form: kis ko rate kar sakte hain ya pehle di hui rating.
+/// Rating form: what can be rated, or the rating already given.
 class OrderRateForm {
   final int orderId;
   final String orderNo;
   final bool canRate;
   final bool rated;
   final String message;
-  final String storeName; // khali = is order mein store nahi
+  final String storeName; // empty = no store in this order
   final bool hasStore;
-  final String riderName; // khali = rider nahi
+  final String riderName; // empty = no rider
   final bool hasRider;
   final MyReview? review;
 

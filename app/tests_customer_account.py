@@ -3,7 +3,7 @@ Phase C15 tests: profile/, addresses/, password/, delete-account/.
 
 Run:  python manage.py test app.tests_customer_account -v 2
 
-Cache locmem par override hai. Koi migration nahi.
+Cache is overridden with locmem. No migration.
 """
 import json
 
@@ -84,7 +84,7 @@ class ProfileTests(AccountBase):
         self.assertEqual(self.a.customer.name, 'Ali Raza Khan')
         self.assertEqual((self.a.user.first_name, self.a.user.last_name), ('Ali', 'Raza Khan'))
         self.assertEqual(self.a.user.email, 'ali.new@example.com')
-        self.assertFalse(self.a.email_verified)         # email badli to dobara verify hone tak "verified" nahi
+        self.assertFalse(self.a.email_verified)         # email changed, so not "verified" until verified again
 
     def test_phone_cannot_be_changed(self):
         self.call('post', PROFILE, {'name': 'Ali Raza', 'phone': '03009998888'})
@@ -107,10 +107,10 @@ class ProfileTests(AccountBase):
             self.assertEqual(r.json()['code'], code, body)
 
     def test_duplicate_email_rejected_own_email_ok(self):
-        r = self.call('post', PROFILE, {'email': '03002222222@x.com'})       # Bilal ki email
+        r = self.call('post', PROFILE, {'email': '03002222222@x.com'})       # Bilal's email
         self.assertEqual(r.status_code, 409)
         self.assertEqual(r.json()['code'], 'email_exists')
-        self.assertEqual(self.call('post', PROFILE, {'name': 'Ali Raza'}).status_code, 200)   # apni email dobara theek
+        self.assertEqual(self.call('post', PROFILE, {'name': 'Ali Raza'}).status_code, 200)   # own email again is fine
 
     def test_dob_can_be_cleared(self):
         self.call('post', PROFILE, {'date_of_birth': '1995-04-20'})
@@ -173,7 +173,7 @@ class AddressTests(AccountBase):
         a.refresh_from_db()
         self.assertEqual((a.city, a.address_line_1, a.full_name), ('Multan', 'House 1, Gulberg', 'Ali'))
         self.a.customer.refresh_from_db()
-        self.assertIn('Multan', self.a.customer.address)        # default address badla to Customer.address bhi
+        self.assertIn('Multan', self.a.customer.address)        # default address changed, so Customer.address too
 
     def test_edit_validation_and_clear_optional(self):
         a = CustomerAddress.objects.get(customer=self.a.customer)
@@ -222,7 +222,7 @@ class AddressTests(AccountBase):
 
     def test_new_address_appears_in_checkout(self):
         self.call('post', ADDRS, self.addr_body(address_line_1='Naya Ghar, Block C'))
-        # checkout isi helper se addresses uthata hai
+        # checkout reads addresses through this helper
         from app.customer.views_customer_checkout import _addresses
         self.assertIn('Naya Ghar, Block C', [a.address_line_1 for a in _addresses(self.a.customer)])
 
@@ -233,8 +233,8 @@ class PasswordTests(AccountBase):
         r = self.call('post', PWD, {'current_password': PASSWORD, 'new_password': NEW_PW, 'confirm_password': NEW_PW})
         self.assertEqual(r.status_code, 200)
         new_token = r.json()['token']
-        self.assertEqual(self.call('get', PROFILE, token=old_token).status_code, 401)       # doosra phone logout
-        self.assertEqual(self.call('get', PROFILE, token=new_token).status_code, 200)       # yeh phone chalta raha
+        self.assertEqual(self.call('get', PROFILE, token=old_token).status_code, 401)       # other phone logged out
+        self.assertEqual(self.call('get', PROFILE, token=new_token).status_code, 200)       # this phone stays logged in
         login = self.client.post(reverse('customer_api_login'), json.dumps({'phone': PHONE_A, 'password': NEW_PW}),
                                  content_type='application/json')
         self.assertEqual(login.status_code, 200)
@@ -245,7 +245,7 @@ class PasswordTests(AccountBase):
     def test_wrong_current_password(self):
         r = self.call('post', PWD, {'current_password': 'galat-pass1', 'new_password': NEW_PW})
         self.assertEqual((r.status_code, r.json()['code']), (400, 'bad_password'))
-        self.assertEqual(self.call('get', PROFILE).status_code, 200)       # token chalta raha
+        self.assertEqual(self.call('get', PROFILE).status_code, 200)       # token still works
 
     def test_new_password_rules(self):
         for new, extra in (('short1', {}), ('onlyletters', {}), (PASSWORD, {}), ('Ali12345pass', {})):
@@ -290,8 +290,8 @@ class DeleteAccountTests(AccountBase):
         c = Customer.objects.get(pk=cid)
         self.assertEqual(c.name, 'Deleted User')
         self.assertIsNone(c.contact_number)
-        self.assertTrue(SaleOrder.objects.filter(pk=o.pk).exists())      # hisaab / orders bache rehte hain
-        self.assertEqual(self.call('get', PROFILE).status_code, 401)     # token ab kaam nahi karta
+        self.assertTrue(SaleOrder.objects.filter(pk=o.pk).exists())      # accounts / orders are kept
+        self.assertEqual(self.call('get', PROFILE).status_code, 401)     # token no longer works
         login = self.client.post(reverse('customer_api_login'), json.dumps({'phone': PHONE_A, 'password': PASSWORD}),
                                  content_type='application/json')
         self.assertEqual(login.status_code, 401)

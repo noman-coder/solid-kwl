@@ -1,10 +1,10 @@
 """
-Phase C6 tests: api/customer/products/ (search, typo correction, filters, sort, page), products/<id>/ (detail) aur
+Phase C6 tests: api/customer/products/ (search, typo correction, filters, sort, page), products/<id>/ (detail) and
 search/suggest/.
 
 Run:  python manage.py test app.tests_customer_products -v 2
 
-Cache locmem par override hai (Redis ki zaroorat nahi). Koi migration nahi.
+Cache is overridden with locmem (no Redis needed). No migration.
 """
 from datetime import timedelta
 from decimal import Decimal
@@ -138,7 +138,7 @@ class ProductListTests(ProductsBase):
         self.assertEqual(len(self.names()), 2)
 
     def test_out_of_stock_cannot_be_added(self):
-        make_store('Shop')                                          # koi inventory nahi = stock 0
+        make_store('Shop')                                          # no inventory = stock 0
         item = self.get(LIST).json()['products'][0]
         self.assertFalse(item['in_stock'])
         self.assertFalse(item['can_add'])
@@ -149,7 +149,7 @@ class ProductListTests(ProductsBase):
         item = self.get(LIST).json()['products'][0]
         self.assertFalse(item['store_open'])
         self.assertFalse(item['can_add'])
-        self.assertIn('abhi band hai', item['closed_message'])
+        self.assertIn('is currently closed', item['closed_message'])
 
     def test_price_includes_product_discount(self):
         vp, _ = make_store('Shop')
@@ -184,7 +184,7 @@ class ProductListTests(ProductsBase):
         self.add_product(vp, 'Pricey', price='300', discount_percentage=D('50'))     # final 150
         self.assertEqual(self.names(price_min='120', price_max='200'), ['Pricey'])
         self.assertEqual(self.names(price_max='60'), ['Cheap'])
-        self.assertEqual(self.names(price_min='200', price_max='120'), ['Pricey'])   # ulte hon to khud theek
+        self.assertEqual(self.names(price_min='200', price_max='120'), ['Pricey'])   # reversed values are swapped automatically
 
     def test_bad_params_do_not_crash(self):
         make_store('Shop')
@@ -268,7 +268,7 @@ class ProductDetailTests(ProductsBase):
         self.assertTrue(a['low_stock'])
         self.assertIn('3', a['stock_text'])
         self.assertFalse(b['low_stock'])
-        self.assertEqual(b['stock_text'], 'Stock mein hai')
+        self.assertEqual(b['stock_text'], 'In stock')
 
     def test_out_of_stock_cannot_be_added(self):
         vp, p = make_store('Shop')
@@ -276,14 +276,14 @@ class ProductDetailTests(ProductsBase):
         self.assertFalse(d['in_stock'])
         self.assertFalse(d['can_add'])
         self.assertEqual(d['max_qty'], 0)
-        self.assertEqual(d['stock_text'], 'Abhi available nahi')
+        self.assertEqual(d['stock_text'], 'Currently unavailable')
 
     def test_closed_store_blocks_add(self):
         vp, p = make_store('Closed Shop', status='closed')
         Inventory.objects.create(product=p, warehouse=Warehouse.objects.create(name='Main'), stock=5)
         d = self.detail(p.pk).json()['product']
         self.assertFalse(d['store']['is_open'])
-        self.assertIn('abhi band hai', d['store']['closed_message'])
+        self.assertIn('is currently closed', d['store']['closed_message'])
         self.assertFalse(d['can_add'])
 
     def test_serves_area_flag_instead_of_404(self):
@@ -330,17 +330,17 @@ class ProductDetailTests(ProductsBase):
         self.add_product(vp, 'Pepsi', category=cat)
         hidden = self.add_product(vp, 'Hidden Soda', category=cat)
         Product.objects.filter(pk=hidden.pk).update(approval_status='pending')
-        self.add_product(vp, 'Biscuit')                                     # doosri category: nahi aana chahiye
+        self.add_product(vp, 'Biscuit')                                     # other category: should not appear
         names = [p['name'] for p in self.detail(main.pk).json()['product']['related']]
         self.assertEqual(names, ['Pepsi'])
 
     def test_recently_viewed_recorded_for_login_customer_only(self):
         vp, p = make_store('Shop')
-        self.detail(p.pk)                                                   # guest: koi record nahi
+        self.detail(p.pk)                                                   # guest: no record
         self.assertEqual(RecentlyViewed.objects.count(), 0)
         self.detail(p.pk, token=self.token())
         self.assertEqual(RecentlyViewed.objects.filter(customer=self.a.customer, product=p).count(), 1)
-        self.detail(p.pk, token=self.token())                               # dobara dekhne se duplicate nahi
+        self.detail(p.pk, token=self.token())                               # viewing again creates no duplicate
         self.assertEqual(RecentlyViewed.objects.filter(customer=self.a.customer, product=p).count(), 1)
 
     def test_recently_viewed_is_per_customer_and_capped(self):

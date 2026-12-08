@@ -25,13 +25,13 @@ import 'search_screen.dart';
 import 'store_detail.dart';
 
 /// Home tab (Phase C4): area, search, offers carousel, store types, categories, coupons, offers, stores, recently viewed.
-/// Phase C5: store card / banner / dukan ki qism / category ab Store page ya Stores tab (filter ke saath) kholte hain.
-/// Phase C6: search bar ab Search screen kholti hai; product dabane par Product page.
+/// Phase C5: store card / banner / store type / category now open the Store page or the Stores tab (with a filter).
+/// Phase C6: the search bar now opens the Search screen; tapping a product opens the Product page.
 ///
 /// - Pull-to-refresh, skeleton loader, error + retry.
-/// - Net band ho to phone mein save kiya hua aakhri Home (shell ki patti 'Internet nahi hai' batati hai).
-/// - Area / login badalne par khud dobara load hota hai (AppState.areaVersion).
-/// Home ke neeche ek dafa mein itne products aate hain (baqi agle page par, scroll karne par).
+/// - When offline, the last Home saved on the phone is shown (the shell bar says 'No internet connection').
+/// - Reloads by itself when the area / login changes (AppState.areaVersion).
+/// Number of products loaded at once below Home (the rest on the next page, when scrolling).
 const int kHomeProductsPage = 30;
 
 class HomeTab extends StatefulWidget {
@@ -44,14 +44,14 @@ class HomeTab extends StatefulWidget {
 class _HomeTabState extends State<HomeTab> {
   HomeData? _data;
   ApiException? _error;
-  bool _loading = true; // pehli dafa (data nahi) - skeleton
-  bool _refreshing = false; // data ke upar patli patti
-  int? _master; // bari category khuli ho to uski id
+  bool _loading = true; // first time (no data) - skeleton
+  bool _refreshing = false; // thin bar above the data
+  int? _master; // id of the big category, if one is open
   String _key = '';
-  int _seq = 0; // purane (der se aaye) jawab ignore karne ke liye
+  int _seq = 0; // to ignore old (late) responses
   bool _promptChecked = false;
 
-  // Neeche ke products (3 ek row): 30-30 ke pages, agle products "Aur products dekhein" dabane par.
+  // Products below (3 per row): pages of 30, the next ones when "See more products" is tapped.
   final ScrollController _scroll = ScrollController();
   final List<ProductItem> _products = [];
   int _prodPage = 0;
@@ -71,7 +71,7 @@ class _HomeTabState extends State<HomeTab> {
     super.dispose();
   }
 
-  /// `reset` = shuru se (area / login badalne ya pull-to-refresh par).
+  /// `reset` = start over (on area / login change or pull-to-refresh).
   Future<void> _loadMoreProducts({bool reset = false}) async {
     if (reset) {
       _prodSeq++;
@@ -136,12 +136,12 @@ class _HomeTabState extends State<HomeTab> {
     } on ApiException catch (e) {
       err = e;
     } catch (_) {
-      err = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+      err = ApiException('Something went wrong. Please try again.', 0);
     }
     if (!mounted || seq != _seq) return;
     HomeData? shown = fresh ?? _data;
     if (fresh == null && err != null && err.isNetwork && shown == null) {
-      shown = await Api.cachedHome(); // net band + app naya khula: aakhri save kiya hua Home
+      shown = await Api.cachedHome(); // offline + app just opened: the last saved Home
       if (!mounted || seq != _seq) return;
     }
     setState(() {
@@ -159,7 +159,7 @@ class _HomeTabState extends State<HomeTab> {
     }
   }
 
-  /// Pehli dafa (aur area na ho) to area picker khud khul jaye; dobara zabardasti nahi.
+  /// The first time (and no area chosen) the area picker opens by itself; never forced again.
   void _maybePromptArea(HomeData d) {
     if (_promptChecked) return;
     _promptChecked = true;
@@ -181,7 +181,7 @@ class _HomeTabState extends State<HomeTab> {
     }
   }
 
-  /// Product (offers / recently viewed) dabane par uska poora page (Phase C6).
+  /// Tapping a product (offers / recently viewed) opens its full page (Phase C6).
   void _openProduct(ProductCard p) => openProduct(context, p.id, preview: p);
 
   void _openMaster(int? id) {
@@ -191,7 +191,7 @@ class _HomeTabState extends State<HomeTab> {
 
   Future<void> _copy(String code) async {
     await Clipboard.setData(ClipboardData(text: code));
-    if (mounted) AppScope.read(context).say('Code "$code" copy ho gaya.');
+    if (mounted) AppScope.read(context).say('Code "$code" copied.');
   }
 
   @override
@@ -204,9 +204,9 @@ class _HomeTabState extends State<HomeTab> {
     } else if (d == null) {
       body = EmptyState(
         icon: _error != null && _error!.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: 'Home nahi khul saka',
-        message: _error?.message ?? 'Dobara koshish karein.',
-        action: FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+        title: 'Could not load Home',
+        message: _error?.message ?? 'Please try again.',
+        action: FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     } else {
       body = _content(context, state, d);
@@ -254,7 +254,7 @@ class _HomeTabState extends State<HomeTab> {
                   child: BannerCarousel(banners: d.banners, onTap: _openBanner),
                 ),
               if (d.storeTypes.isNotEmpty) ...[
-                const SectionHeader(title: 'Dukan ki qism'),
+                const SectionHeader(title: 'Store type'),
                 SizedBox(
                   height: 44 * scale,
                   child: ListView.separated(
@@ -284,7 +284,7 @@ class _HomeTabState extends State<HomeTab> {
                         TextButton.icon(
                           onPressed: () => _openMaster(null),
                           icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                          label: const Text('Sab categories'),
+                          label: const Text('All categories'),
                         ),
                         Expanded(
                           child: Text(d.selectedMasterName,
@@ -316,8 +316,8 @@ class _HomeTabState extends State<HomeTab> {
               ],
               if (d.coupons.isNotEmpty) ...[
                 SectionHeader(
-                  title: 'Aap ke liye coupons',
-                  action: 'Sab dekhein',
+                  title: 'Coupons for you',
+                  action: 'See all',
                   onAction: () => Navigator.of(context)
                       .push<void>(MaterialPageRoute<void>(builder: (_) => const CouponsScreen())),
                 ),
@@ -335,16 +335,16 @@ class _HomeTabState extends State<HomeTab> {
               FavoriteStoresStrip(refreshToken: identityHashCode(d)),
               if (d.offers.isNotEmpty) ...[
                 SectionHeader(
-                  title: 'Aaj ke offers',
-                  action: 'Sab dekhein',
+                  title: 'Offers today',
+                  action: 'See all',
                   onAction: () => Navigator.of(context)
                       .push<void>(MaterialPageRoute<void>(builder: (_) => const OffersScreen())),
                 ),
                 _ProductRow(items: d.offers, onTap: _openProduct),
               ],
               SectionHeader(
-                title: d.hasLocation ? 'Aap ke nazdeek stores' : 'Stores',
-                action: d.stores.isEmpty ? null : 'Sab dekhein',
+                title: d.hasLocation ? 'Stores near you' : 'Stores',
+                action: d.stores.isEmpty ? null : 'See all',
                 onAction: () => state.openStores(),
               ),
               if (d.stores.isEmpty)
@@ -355,12 +355,12 @@ class _HomeTabState extends State<HomeTab> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                   child: Text(
-                    '${d.storesOutsideCount} aur stores doosre areas mein hain.',
+                    'More stores in other areas: ${d.storesOutsideCount}.',
                     style: const TextStyle(color: kMuted, fontSize: 13),
                   ),
                 ),
               if (d.recentlyViewed.isNotEmpty) ...[
-                const SectionHeader(title: 'Haal hi mein dekhe'),
+                const SectionHeader(title: 'Recently viewed'),
                 _ProductRow(items: d.recentlyViewed, onTap: _openProduct),
               ],
               _productsSection(context),
@@ -371,13 +371,13 @@ class _HomeTabState extends State<HomeTab> {
     );
   }
 
-  /// Neeche ke products: chhote card, ek row mein 3.
+  /// Products below: small cards, 3 per row.
   Widget _productsSection(BuildContext context) {
     if (_products.isEmpty && !_prodLoading && !_prodFailed) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Sab se zyada dekhe gaye'),
+        const SectionHeader(title: 'Most viewed'),
         if (_products.isEmpty && _prodLoading)
           const _ProductsSkeleton()
         else if (_products.isEmpty && _prodFailed)
@@ -385,8 +385,8 @@ class _HomeTabState extends State<HomeTab> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                const Expanded(child: Text('Products nahi aa sake.', style: TextStyle(color: kMuted))),
-                TextButton(onPressed: () => _loadMoreProducts(reset: true), child: const Text('Dobara koshish karein')),
+                const Expanded(child: Text('Could not load products.', style: TextStyle(color: kMuted))),
+                TextButton(onPressed: () => _loadMoreProducts(reset: true), child: const Text('Try again')),
               ],
             ),
           )
@@ -430,14 +430,14 @@ class _HomeTabState extends State<HomeTab> {
                 if (_prodFailed)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 6),
-                    child: Text('Products nahi aa sake. Dobara koshish karein.', style: TextStyle(color: kMuted, fontSize: 13)),
+                    child: Text('Could not load products. Please try again.', style: TextStyle(color: kMuted, fontSize: 13)),
                   ),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     onPressed: _loadMoreProducts,
                     icon: const Icon(Icons.expand_more_rounded),
-                    label: const Text('Aur products dekhein'),
+                    label: const Text('See more products'),
                   ),
                 ),
               ],
@@ -470,7 +470,7 @@ class _ProductsSkeleton extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------- chhote hisse
+// ---------------------------------------------------------------- small parts
 
 class _LocationHeader extends StatelessWidget {
   final String area;
@@ -483,7 +483,7 @@ class _LocationHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = area.isNotEmpty ? area : (chosen ? 'Sab areas' : 'Area chunein');
+    final label = area.isNotEmpty ? area : (chosen ? 'All areas' : 'Choose area');
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
       child: Column(
@@ -546,7 +546,7 @@ class _SearchBar extends StatelessWidget {
               Icon(Icons.search_rounded, color: kMuted),
               SizedBox(width: 10),
               Expanded(
-                child: Text('Dukan ya cheez dhoondhein',
+                child: Text('Search for a store or item',
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: kMuted, fontSize: 15)),
               ),
             ],
@@ -571,7 +571,7 @@ class _FreeDeliveryStrip extends StatelessWidget {
           const Icon(Icons.delivery_dining_rounded, color: kGreen),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('${rs(threshold)} se upar order par delivery free',
+            child: Text('Free delivery on orders above ${rs(threshold)}',
                 style: const TextStyle(color: kGreen, fontWeight: FontWeight.w800, fontSize: 13.5)),
           ),
         ],
@@ -636,10 +636,10 @@ class _CouponCard extends StatelessWidget {
     final c = coupon;
     final until = c.validUntil.length >= 10 ? dateText(c.validUntil.substring(0, 10)) : '';
     final rule = [
-      if (c.minOrder > 0) '${rs(c.minOrder)} se upar',
-      if (c.firstOrderOnly) 'pehle order par',
+      if (c.minOrder > 0) 'Above ${rs(c.minOrder)}',
+      if (c.firstOrderOnly) 'First order only',
       if (c.storeName.isNotEmpty) c.storeName,
-      if (until.isNotEmpty) '$until tak',
+      if (until.isNotEmpty) 'Until $until',
     ].join(' - ');
     return Container(
       width: 232,
@@ -734,19 +734,19 @@ class _NoStores extends StatelessWidget {
                 backgroundColor: kOrangeSoft,
                 child: Icon(Icons.storefront_outlined, size: 30, color: kOrange)),
             const SizedBox(height: 12),
-            Text(hasArea ? 'Is area mein abhi koi store nahi' : 'Abhi koi store nahi',
+            Text(hasArea ? 'No stores in this area right now' : 'No stores right now',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: kInk)),
             const SizedBox(height: 4),
             Text(
               data.storesOutsideCount > 0
-                  ? 'Doosre areas mein ${data.storesOutsideCount} stores hain. Area badal kar dekhein.'
-                  : 'Thori der baad dobara dekhein.',
+                  ? 'Stores in other areas: ${data.storesOutsideCount}. Try changing your area.'
+                  : 'Please check again in a little while.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: kMuted),
             ),
             const SizedBox(height: 14),
-            OutlinedButton(onPressed: onChangeArea, child: const Text('Area badlein')),
+            OutlinedButton(onPressed: onChangeArea, child: const Text('Change area')),
           ],
         ),
       ),
@@ -754,7 +754,7 @@ class _NoStores extends StatelessWidget {
   }
 }
 
-/// Home ka dhundla (loading) roop - asli layout jaisa.
+/// Dimmed (loading) version of Home - same layout as the real one.
 class _HomeSkeleton extends StatelessWidget {
   const _HomeSkeleton();
 

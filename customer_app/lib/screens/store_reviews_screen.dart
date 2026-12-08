@@ -10,8 +10,8 @@ import '../widgets/empty_state.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/stars.dart';
 
-/// Store ke reviews (Phase C14): average, 5..1 sitaron ka hisaab, aur customers ke reviews (naam chhupa hua, vendor ka jawab ke sath).
-/// Guest bhi dekh sakta hai. Pull-to-refresh, skeleton, error + retry, khali halat, scroll par agla page.
+/// Store reviews (Phase C14): average, 5..1 star breakdown, and customer reviews (name hidden, with the vendor's reply).
+/// Guests can view it too. Pull-to-refresh, skeleton, error + retry, empty state, next page on scroll.
 class StoreReviewsScreen extends StatefulWidget {
   final int storeId;
   final String storeName;
@@ -23,7 +23,7 @@ class StoreReviewsScreen extends StatefulWidget {
 
 class _StoreReviewsScreenState extends State<StoreReviewsScreen> {
   final ScrollController _scroll = ScrollController();
-  StoreReviewsData? _head; // average + bars (pehle page se)
+  StoreReviewsData? _head; // average + bars (from the first page)
   List<StoreReviewItem> _items = [];
   int _page = 1;
   bool _hasMore = false;
@@ -63,7 +63,7 @@ class _StoreReviewsScreenState extends State<StoreReviewsScreen> {
     } on ApiException catch (e) {
       err = e;
     } catch (_) {
-      err = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+      err = ApiException('Something went wrong. Please try again.', 0);
     }
     if (!mounted || seq != _seq) return;
     setState(() {
@@ -130,19 +130,19 @@ class _StoreReviewsScreenState extends State<StoreReviewsScreen> {
     if (e != null && _head == null) {
       return EmptyState(
         icon: e.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: e.status == 404 ? 'Yeh store nahi mila' : 'Reviews nahi aa sake',
+        title: e.status == 404 ? 'Store not found' : 'Couldn\'t load reviews',
         message: e.message,
         action: e.status == 404
-            ? FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Wapas'))
-            : FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+            ? FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Go back'))
+            : FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     }
     final h = _head!;
     if (h.ratingCount == 0 && _items.isEmpty) {
       return const EmptyState(
         icon: Icons.star_border_rounded,
-        title: 'Abhi koi review nahi',
-        message: 'Is store ke pehle customers ki rating yahan nazar aayegi.',
+        title: 'No reviews yet',
+        message: 'Ratings from this store\'s first customers will appear here.',
       );
     }
     return ListView.builder(
@@ -227,7 +227,7 @@ class _StoreReviewsScreenState extends State<StoreReviewsScreen> {
         child: TextButton.icon(
           onPressed: _loadMore,
           icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Aur reviews nahi aa sake - dobara'),
+          label: const Text('Couldn\'t load more reviews - try again'),
         ),
       );
     }
@@ -290,7 +290,7 @@ class _ReviewTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Store ka jawab',
+                  const Text('Store reply',
                       style: TextStyle(fontWeight: FontWeight.w800, color: kGreen, fontSize: 12.5)),
                   const SizedBox(height: 2),
                   Text(item.reply, style: const TextStyle(color: kInk, height: 1.3)),

@@ -11,8 +11,8 @@ import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
 import 'permissions_help.dart';
 
-/// Madad (Phase C16): WhatsApp / phone / email + aam sawalon ke jawab (FAQ) + permissions ki madad.
-/// Guest bhi khol sakta hai. `orderId` ho (login) to WhatsApp par us order ke baare mein pehle se likha message.
+/// Help (Phase C16): WhatsApp / phone / email + answers to common questions (FAQ) + help with permissions.
+/// Guests can open it too. If `orderId` is given (logged in), WhatsApp opens with a pre-written message about that order.
 class HelpScreen extends StatefulWidget {
   final int? orderId;
   final String orderNo;
@@ -55,7 +55,7 @@ class _HelpScreenState extends State<HelpScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        if (_info == null) _error = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+        if (_info == null) _error = ApiException('Something went wrong. Please try again.', 0);
         _loading = false;
       });
     }
@@ -73,7 +73,7 @@ class _HelpScreenState extends State<HelpScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.orderNo.isEmpty ? 'Madad' : 'Madad - Order #${widget.orderNo}')),
+      appBar: AppBar(title: Text(widget.orderNo.isEmpty ? 'Help' : 'Help - Order #${widget.orderNo}')),
       body: RefreshIndicator(color: kOrange, onRefresh: () => _load(silent: true), child: _body()),
     );
   }
@@ -90,12 +90,12 @@ class _HelpScreenState extends State<HelpScreen> {
     if (info == null) {
       return EmptyState(
         icon: _error?.isNetwork == true ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: _error?.isNetwork == true ? 'Internet nahi' : 'Madad nahi khul saki',
+        title: _error?.isNetwork == true ? 'No internet connection' : 'Could not load help',
         message: _error?.message,
         action: FilledButton.icon(
           onPressed: () => _load(),
           icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Dobara koshish'),
+          label: const Text('Try again'),
         ),
       );
     }
@@ -109,7 +109,7 @@ class _HelpScreenState extends State<HelpScreen> {
             children: [
               _contactCard(info),
               if (info.faq.isNotEmpty) ...[
-                const SectionHeader(title: 'Aam sawal'),
+                const SectionHeader(title: 'Common questions'),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Card(
@@ -136,15 +136,15 @@ class _HelpScreenState extends State<HelpScreen> {
                   ),
                 ),
               ],
-              const SectionHeader(title: 'Phone ki settings'),
+              const SectionHeader(title: 'Phone settings'),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Card(
                   margin: EdgeInsets.zero,
                   child: ListTile(
                     leading: const Icon(Icons.notifications_active_outlined, color: kOrange),
-                    title: const Text('Notification, location aur battery'),
-                    subtitle: const Text('Alert na aaye to yahan dekhein'),
+                    title: const Text('Notifications, location and battery'),
+                    subtitle: const Text('See here if alerts are not arriving'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context)
                         .push<void>(MaterialPageRoute<void>(builder: (_) => const PermissionsHelpScreen())),
@@ -166,13 +166,13 @@ class _HelpScreenState extends State<HelpScreen> {
           margin: EdgeInsets.zero,
           child: const Padding(
             padding: EdgeInsets.all(16),
-            child: Text('Abhi rabte ki maloomat maujood nahi. Neeche aam sawalon mein jawab dekhein.',
+            child: Text('Contact information is not available right now. See the common questions below for answers.',
                 style: TextStyle(color: kMuted)),
           ),
         ),
       );
     }
-    final waLabel = info.orderWhatsappUrl.isNotEmpty ? 'Is order ke liye WhatsApp' : 'WhatsApp par baat karein';
+    final waLabel = info.orderWhatsappUrl.isNotEmpty ? 'WhatsApp for this order' : 'Chat on WhatsApp';
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Container(
@@ -198,7 +198,7 @@ class _HelpScreenState extends State<HelpScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Hum se rabta karein',
+                      const Text('Contact us',
                           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: kInk)),
                       if (info.name.isNotEmpty)
                         Text(info.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kMuted)),
@@ -211,14 +211,14 @@ class _HelpScreenState extends State<HelpScreen> {
             if (info.whatsappAvailable)
               FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: kGreen),
-                onPressed: () => _launch(info.bestWhatsappUrl, 'WhatsApp nahi khul saka.'),
+                onPressed: () => _launch(info.bestWhatsappUrl, 'Could not open WhatsApp.'),
                 icon: const Icon(Icons.chat_rounded),
                 label: Text(waLabel),
               ),
             if (info.phone.isNotEmpty) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: () => _launch('tel:${info.phone.replaceAll(RegExp(r'[^0-9+]'), '')}', 'Call nahi lag saki.'),
+                onPressed: () => _launch('tel:${info.phone.replaceAll(RegExp(r'[^0-9+]'), '')}', 'Could not place the call.'),
                 icon: const Icon(Icons.call_rounded),
                 label: Text('Call: ${info.phone}', maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
@@ -226,7 +226,7 @@ class _HelpScreenState extends State<HelpScreen> {
             if (info.email.isNotEmpty) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: () => _launch('mailto:${info.email}', 'Email app nahi khul saki.'),
+                onPressed: () => _launch('mailto:${info.email}', 'Could not open the email app.'),
                 icon: const Icon(Icons.email_outlined),
                 label: Text(info.email, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),

@@ -8,7 +8,7 @@ import '../models/cart.dart';
 import '../utils.dart';
 import 'api.dart';
 
-/// Guest ke local cart ki ek line (phone mein save). Server par kuch nahi jata jab tak login + merge na ho.
+/// One line of the guest's local cart (saved on the phone). Nothing is sent to the server until login + merge.
 class GuestLine {
   final int productId;
   final int qty;
@@ -30,12 +30,12 @@ class GuestLine {
   }
 }
 
-/// `CartController.add` ka nateeja.
+/// Result of `CartController.add`.
 class CartAddOutcome {
   final bool ok;
   final String message;
 
-  /// Doosre store ka maal: customer se poochna hai (purana cart khali karein?).
+  /// Items from another store: ask the customer (clear the old cart?).
   final bool conflict;
   final String currentStore;
   final String newStore;
@@ -49,10 +49,10 @@ class CartAddOutcome {
   });
 }
 
-/// Cart ki poori halat: login customer ka server cart ya guest ka local cart (dono ek jaisa dikhte hain).
-/// - Login: har kaam server API par (qeemat / stock server dekhta hai).
-/// - Guest: phone mein (shared_preferences), dikhane ke liye server `cart/preview/` se qeemat aati hai.
-/// - Login par guest cart `cart/merge/` se server cart mein judta hai.
+/// Full cart state: the logged-in customer's server cart or the guest's local cart (both look the same).
+/// - Logged in: every action goes to the server API (the server checks price / stock).
+/// - Guest: stored on the phone (shared_preferences); prices come from the server `cart/preview/` for display.
+/// - On login, the guest cart is merged into the server cart via `cart/merge/`.
 class CartController extends ChangeNotifier {
   static const String _kGuest = 'guest_cart_v1';
   static const int _maxQty = 1000;
@@ -60,10 +60,10 @@ class CartController extends ChangeNotifier {
   CartData? data;
   bool loading = false;
 
-  /// Aakhri refresh fail hua (net / server) - data purana ho sakta hai.
+  /// The last refresh failed (internet / server) - the data may be old.
   ApiException? error;
 
-  /// Un products ke ids jin par abhi kaam chal raha hai (stepper band rahe).
+  /// IDs of products currently being updated (the stepper stays disabled).
   final Set<int> busy = <int>{};
 
   List<GuestLine> _guest = <GuestLine>[];
@@ -71,7 +71,7 @@ class CartController extends ChangeNotifier {
   int _seq = 0;
   bool _disposed = false;
 
-  /// Tab ke badge ki ginti.
+  /// Count for the tab badge.
   int get count => _count;
 
   bool get _loggedIn => Api.token != null;
@@ -88,9 +88,9 @@ class CartController extends ChangeNotifier {
 
   int get _guestCount => _guest.fold<int>(0, (a, l) => a + l.qty);
 
-  // ------------------------------------------------------------------ shuruaat / login / logout
+  // ------------------------------------------------------------------ start / login / logout
 
-  /// App khulte hi: guest cart phone se, login ho to server se.
+  /// When the app opens: the guest cart from the phone, or from the server if logged in.
   Future<void> init() async {
     await _loadGuest();
     _count = _loggedIn ? _count : _guestCount;
@@ -98,7 +98,7 @@ class CartController extends ChangeNotifier {
     unawaited(refresh(silent: true));
   }
 
-  /// Logout / session khatam: cart saaf (guest ka bhi - login mein merge ho chuka hota hai).
+  /// Logout / session ended: clear the cart (the guest cart too - it was already merged at login).
   Future<void> reset() async {
     _seq++;
     data = null;
@@ -110,7 +110,7 @@ class CartController extends ChangeNotifier {
     _notify();
   }
 
-  /// Login ke baad: guest cart ho to server cart mein jodo. Paigham (ho to) wapas.
+  /// After login: merge the guest cart into the server cart if there is one. Returns a message (if any).
   Future<String> onLogin() async {
     var message = '';
     if (_guest.isNotEmpty) {
@@ -118,19 +118,19 @@ class CartController extends ChangeNotifier {
         final r = await Api.cartMerge(_guest.map((l) => {'product_id': l.productId, 'quantity': l.qty}).toList());
         _guest = <GuestLine>[];
         await _saveGuest();
-        _seq++;                                   // merge se pehle chali refresh ka puraana jawab na lage
+        _seq++;                                   // so that the old response of a refresh started before the merge is ignored
         data = r.cart;
         _count = r.cart.count;
         error = null;
         if (r.skipped > 0) {
-          message = 'Kuch items cart mein nahi aa sake (khatam ya doosre store ke).';
+          message = 'Some items could not be added to the cart (out of stock or from another store).';
         } else if (r.merged > 0) {
-          message = 'Aap ka cart mehfooz hai.';
+          message = 'Your cart has been saved.';
         }
         _notify();
         return message;
       } on ApiException {
-        // merge nahi hua: guest cart phone mein rehne do, server ka cart dikhao
+        // merge failed: keep the guest cart on the phone and show the server cart
       } catch (_) {}
     }
     await refresh(silent: true);
@@ -139,7 +139,7 @@ class CartController extends ChangeNotifier {
 
   // ------------------------------------------------------------------ refresh
 
-  /// Cart taza karo. `silent`: skeleton na dikhao (pehle se data ho / peeche chale).
+  /// Refresh the cart. `silent`: do not show the skeleton (data already exists / runs in the background).
   Future<void> refresh({bool silent = false}) async {
     final my = ++_seq;
     if (!silent || data == null) {
@@ -170,7 +170,7 @@ class CartController extends ChangeNotifier {
       error = e;
     } catch (_) {
       if (my != _seq) return;
-      error = ApiException('Cart load nahi ho saka. Dobara koshish karein.', 0, code: 'network');
+      error = ApiException('Could not load the cart. Please try again.', 0, code: 'network');
     }
     loading = false;
     _notify();
@@ -178,7 +178,7 @@ class CartController extends ChangeNotifier {
 
   // ------------------------------------------------------------------ add
 
-  /// Cart mein dalo. `maxQty` (>0) guest ke liye stock ki hadd (login ke liye server khud dekhta hai).
+  /// Add to cart. `maxQty` (>0) is the stock limit for guests (for logged-in customers the server checks it).
   Future<CartAddOutcome> add({
     required int productId,
     required int storeId,
@@ -187,7 +187,7 @@ class CartController extends ChangeNotifier {
     int maxQty = 0,
     bool replace = false,
   }) async {
-    if (qty < 1) return const CartAddOutcome(ok: false, message: 'Quantity kam az kam 1 honi chahiye.');
+    if (qty < 1) return const CartAddOutcome(ok: false, message: 'Quantity must be at least 1.');
     if (_loggedIn) {
       try {
         final r = await Api.cartAdd(productId, qty, replace: replace);
@@ -196,7 +196,7 @@ class CartController extends ChangeNotifier {
         _count = r.cart.count;
         error = null;
         _notify();
-        return CartAddOutcome(ok: true, message: r.message.isNotEmpty ? r.message : 'Cart mein add ho gaya.');
+        return CartAddOutcome(ok: true, message: r.message.isNotEmpty ? r.message : 'Added to cart.');
       } on ApiException catch (e) {
         if (e.code == 'cart_conflict') {
           return CartAddOutcome(
@@ -209,7 +209,7 @@ class CartController extends ChangeNotifier {
         }
         return CartAddOutcome(ok: false, message: e.message);
       } catch (_) {
-        return const CartAddOutcome(ok: false, message: 'Cart mein add nahi ho saka. Dobara koshish karein.');
+        return const CartAddOutcome(ok: false, message: 'Could not add to cart. Please try again.');
       }
     }
     return _addGuest(productId, storeId, storeName, qty, maxQty, replace);
@@ -223,7 +223,7 @@ class CartController extends ChangeNotifier {
         return CartAddOutcome(
           ok: false,
           conflict: true,
-          message: 'Aap ke cart mein "${lines.first.storeName}" ka maal hai. Purana cart khali karein?',
+          message: 'Your cart has items from "${lines.first.storeName}". Clear the old cart?',
           currentStore: lines.first.storeName,
           newStore: storeName,
         );
@@ -234,16 +234,16 @@ class CartController extends ChangeNotifier {
     final have = idx >= 0 ? lines[idx].qty : 0;
     final want = have + qty;
     if (want > _maxQty) {
-      return const CartAddOutcome(ok: false, message: 'Itna zyada ek dafa mein nahi mangwa sakte.');
+      return const CartAddOutcome(ok: false, message: 'You cannot order that many at once.');
     }
     if (maxQty > 0 && want > maxQty) {
-      return CartAddOutcome(ok: false, message: 'Sirf $maxQty units available hain.');
+      return CartAddOutcome(ok: false, message: 'Only $maxQty units are available.');
     }
     if (idx >= 0) {
       lines[idx] = lines[idx].withQty(want);
     } else {
       if (lines.length >= 100) {
-        return const CartAddOutcome(ok: false, message: 'Cart mein is se zyada alag items nahi aa sakte.');
+        return const CartAddOutcome(ok: false, message: 'The cart cannot hold more different items than this.');
       }
       lines.add(GuestLine(productId: productId, qty: want, storeId: storeId, storeName: storeName));
     }
@@ -252,12 +252,12 @@ class CartController extends ChangeNotifier {
     await _saveGuest();
     _notify();
     unawaited(refresh(silent: true));
-    return const CartAddOutcome(ok: true, message: 'Cart mein add ho gaya.');
+    return const CartAddOutcome(ok: true, message: 'Added to cart.');
   }
 
   // ------------------------------------------------------------------ quantity / remove / clear / ack
 
-  /// Quantity badlo. Nateeja: null = theek, warna paigham (stock khatam, net...).
+  /// Change the quantity. Result: null = OK, otherwise a message (out of stock, internet...).
   Future<String?> setQty(int productId, int qty) async {
     if (qty <= 0) return remove(productId);
     if (busy.contains(productId)) return null;
@@ -286,14 +286,14 @@ class CartController extends ChangeNotifier {
       }
       return e.message;
     } catch (_) {
-      return 'Quantity badal nahi saki. Dobara koshish karein.';
+      return 'Could not change the quantity. Please try again.';
     } finally {
       busy.remove(productId);
       _notify();
     }
   }
 
-  /// Item hatao (foran screen se hat jata hai, server baad mein). Nateeja: null = theek, warna paigham.
+  /// Remove an item (it disappears from the screen immediately, the server follows). Result: null = OK, otherwise a message.
   Future<String?> remove(int productId) async {
     final before = data;
     if (data != null) {
@@ -325,11 +325,11 @@ class CartController extends ChangeNotifier {
       data = before;
       _count = before?.count ?? _count;
       _notify();
-      return 'Item hata nahi saka. Dobara koshish karein.';
+      return 'Could not remove the item. Please try again.';
     }
   }
 
-  /// Poora cart khali.
+  /// Clear the whole cart.
   Future<String?> clear() async {
     try {
       if (_loggedIn) {
@@ -349,11 +349,11 @@ class CartController extends ChangeNotifier {
     } on ApiException catch (e) {
       return e.message;
     } catch (_) {
-      return 'Cart khali nahi ho saka. Dobara koshish karein.';
+      return 'Could not clear the cart. Please try again.';
     }
   }
 
-  /// 'Qeemat badal gayi' alert dekh liya (login customer; guest ko server alert nahi hota).
+  /// The 'Price changed' alert has been seen (logged-in customers; guests get no server alert).
   Future<void> acknowledgePrices() async {
     if (!_loggedIn) return;
     try {
@@ -363,11 +363,11 @@ class CartController extends ChangeNotifier {
       _count = r.cart.count;
       _notify();
     } catch (_) {
-      // alert phir dikh jayega - koi nuqsan nahi
+      // the alert will show again - no harm done
     }
   }
 
-  // ------------------------------------------------------------------ phone mein guest cart
+  // ------------------------------------------------------------------ guest cart on the phone
 
   Future<void> _loadGuest() async {
     try {

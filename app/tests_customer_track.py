@@ -3,7 +3,7 @@ Phase C10 tests: api/customer/orders/{id}/track/, orders/{id}/chat/, chat/send/,
 
 Run:  python manage.py test app.tests_customer_track -v 2
 
-Cache locmem par override hai (Redis ki zaroorat nahi). Koi nayi migration nahi.
+Cache is overridden with locmem (no Redis needed). No new migration.
 """
 import json
 from datetime import timedelta
@@ -76,7 +76,7 @@ class TrackTests(TrackBase):
         self.assertIn('refresh_sec', d)
 
     def test_eta_uses_rider_speed_when_moving(self):
-        self.a.latitude, self.a.longitude = 31.6200, 74.3500        # ~11 km door
+        self.a.latitude, self.a.longitude = 31.6200, 74.3500        # ~11 km away
         self.a.save()
         o_slow, _ = self.on_the_way(speed=None)
         slow = self.go(TRACK, o_slow).json()['eta_min']
@@ -146,7 +146,7 @@ class ChatTests(TrackBase):
         d = self.go(CHAT, o).json()
         self.assertEqual(d['messages'], [])
         self.assertIsNone(d['conversation_id'])
-        self.assertEqual(ChatConversation.objects.count(), 0)      # sirf dekhne se conversation nahi banti
+        self.assertEqual(ChatConversation.objects.count(), 0)      # just viewing creates no conversation
 
     def test_send_creates_conversation_for_order(self):
         o = self.make_order()

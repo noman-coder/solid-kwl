@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// Customer app ke rang: garam narangi (asli action) + hara (faida / free delivery / kamyabi).
-/// Poore app mein yahi rang use hote hain - screens mein koi alag hex na likhein.
+/// Customer app colors: warm orange (the main action) + green (savings / free delivery / success).
+/// These colors are used across the whole app - do not write a separate hex in screens.
 const Color kOrange = Color(0xFFE8590C);
 const Color kOrangeDark = Color(0xFFC2410C);
 const Color kOrangeSoft = Color(0xFFFFF1E8);
@@ -12,7 +12,7 @@ const Color kMuted = Color(0xFF6B7280);
 const Color kBg = Color(0xFFFAF7F4);
 const Color kBorder = Color(0xFFEBE3DC);
 
-/// Card ka halka saya (zyada gehra nahi, taake kam RAM wale phone par bhi smooth rahe).
+/// A light card shadow (not too heavy, so it stays smooth even on low-RAM phones).
 const List<BoxShadow> kSoftShadow = [
   BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, 4)),
 ];
@@ -97,7 +97,7 @@ ThemeData buildTheme() {
       iconTheme: WidgetStateProperty.resolveWith((states) =>
           IconThemeData(color: states.contains(WidgetState.selected) ? kOrangeDark : kMuted)),
     ),
-    // Sab screens par ek jaisi halki transition
+    // The same light transition on all screens
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
     }),

@@ -9,8 +9,8 @@ import '../services/app_state.dart';
 import '../theme.dart';
 import '../widgets/skeleton.dart';
 
-/// "Deliver to" area chunne ka bottom sheet: GPS se, list se (shehar / area), ya "Sab areas".
-/// Chunte hi AppState.setArea chalta hai aur Home / stores dobara load hote hain.
+/// Bottom sheet to choose the "Deliver to" area: via GPS, from the list (city / area), or "All areas".
+/// As soon as an area is chosen, AppState.setArea runs and Home / stores reload.
 Future<void> showAreaPicker(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -63,7 +63,7 @@ class _AreaSheetState extends State<_AreaSheet> {
       setState(() => _error = e.message);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = 'Areas ki list nahi aa saki. Dobara koshish karein.');
+      setState(() => _error = 'Could not load the list of areas. Please try again.');
     }
   }
 
@@ -85,14 +85,14 @@ class _AreaSheetState extends State<_AreaSheet> {
     String? msg;
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        msg = 'Phone ki location (GPS) band hai. Usay on karke dobara koshish karein.';
+        msg = 'Location (GPS) is off on your phone. Turn it on and try again.';
       } else {
         var perm = await Geolocator.checkPermission();
         if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
         if (perm == LocationPermission.denied) {
-          msg = 'Location ki ijazat nahi mili. List se apna area chun sakte hain.';
+          msg = 'Location permission was denied. You can choose your area from the list.';
         } else if (perm == LocationPermission.deniedForever) {
-          msg = 'Location ki ijazat band hai. Phone ki Settings > App > Permissions mein on karein, ya list se area chunein.';
+          msg = 'Location permission is blocked. Turn it on in Settings > Apps > Permissions on your phone, or choose an area from the list.';
         } else {
           final pos = await Geolocator.getCurrentPosition(
             locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 15)),
@@ -105,16 +105,16 @@ class _AreaSheetState extends State<_AreaSheet> {
             if (nav.mounted) nav.pop();
             return;
           }
-          state.locationChanged(); // faasle ab bhi dikhein
-          msg = r.message.isNotEmpty ? r.message : 'Aap ke nazdeek koi store nahi mila. List se area chunein.';
+          state.locationChanged(); // so distances are still shown
+          msg = r.message.isNotEmpty ? r.message : 'No store found near you. Choose an area from the list.';
         }
       }
     } on TimeoutException {
-      msg = 'Location milne mein der lag gayi. Khuli jagah par dobara koshish karein.';
+      msg = 'Getting your location took too long. Try again in an open area.';
     } on ApiException catch (e) {
       msg = e.message;
     } catch (_) {
-      msg = 'Location nahi mil saki. List se apna area chunein.';
+      msg = 'Could not get your location. Choose your area from the list.';
     }
     if (!mounted) return;
     setState(() {
@@ -128,7 +128,7 @@ class _AreaSheetState extends State<_AreaSheet> {
     await Api.clearLocation();
     state.locationChanged();
     if (!mounted) return;
-    setState(() => _gpsMessage = 'Aap ki location hata di gayi.');
+    setState(() => _gpsMessage = 'Your location has been removed.');
   }
 
   @override
@@ -146,17 +146,17 @@ class _AreaSheetState extends State<_AreaSheet> {
             controller: scroll,
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             children: [
-              const Text('Delivery kahan chahiye?',
+              const Text('Where do you need delivery?',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kInk)),
               const SizedBox(height: 4),
-              const Text('Apna area chunein, hum us area ke stores dikhayenge.', style: TextStyle(color: kMuted)),
+              const Text('Choose your area and we will show stores in that area.', style: TextStyle(color: kMuted)),
               const SizedBox(height: 14),
               FilledButton.icon(
                 onPressed: _gpsBusy ? null : _useGps,
                 icon: _gpsBusy
                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
                     : const Icon(Icons.my_location_rounded),
-                label: Text(_gpsBusy ? 'Location dhoond rahe hain...' : 'Meri location istemal karein'),
+                label: Text(_gpsBusy ? 'Finding your location...' : 'Use my location'),
               ),
               if (_gpsMessage != null)
                 Padding(
@@ -166,7 +166,7 @@ class _AreaSheetState extends State<_AreaSheet> {
               if (Api.lat != null)
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton(onPressed: _removeLocation, child: const Text('Meri location hata dein')),
+                  child: TextButton(onPressed: _removeLocation, child: const Text('Remove my location')),
                 ),
               const SizedBox(height: 10),
               TextField(
@@ -174,7 +174,7 @@ class _AreaSheetState extends State<_AreaSheet> {
                 onChanged: (_) => setState(() {}),
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: 'Shehar ya area dhoondhein',
+                  hintText: 'Search city or area',
                   prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: _search.text.isEmpty
                       ? null
@@ -188,8 +188,8 @@ class _AreaSheetState extends State<_AreaSheet> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const CircleAvatar(backgroundColor: kGreenSoft, child: Icon(Icons.public_rounded, color: kGreen)),
-                title: const Text('Sab areas', style: TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: const Text('Koi filter nahi'),
+                title: const Text('All areas', style: TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: const Text('No filter'),
                 trailing: current == '' ? const Icon(Icons.check_circle_rounded, color: kGreen) : null,
                 onTap: () => _choose(''),
               ),
@@ -210,7 +210,7 @@ class _AreaSheetState extends State<_AreaSheet> {
             children: [
               Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: kMuted)),
               const SizedBox(height: 10),
-              OutlinedButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+              OutlinedButton(onPressed: _load, child: const Text('Try again')),
             ],
           ),
         ),
@@ -230,7 +230,7 @@ class _AreaSheetState extends State<_AreaSheet> {
       out.add(_AreaTile(
         icon: Icons.location_city_rounded,
         title: g.city,
-        subtitle: 'Poora shehar',
+        subtitle: 'Whole city',
         selected: current != null && current.toLowerCase() == g.city.toLowerCase(),
         onTap: () => _choose(g.city),
       ));
@@ -248,7 +248,7 @@ class _AreaSheetState extends State<_AreaSheet> {
       return [
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 28),
-          child: Text('Is naam ka koi area nahi mila.', textAlign: TextAlign.center, style: TextStyle(color: kMuted)),
+          child: Text('No area found with this name.', textAlign: TextAlign.center, style: TextStyle(color: kMuted)),
         ),
       ];
     }

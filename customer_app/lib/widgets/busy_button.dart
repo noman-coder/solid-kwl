@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Bara action button: kaam chal raha ho to spinner + dabne se band (double tap se do dafa kaam nahi hota).
+/// Large action button: shows a spinner and is disabled while work is in progress (a double tap won't run the action twice).
 class BusyButton extends StatelessWidget {
   final String label;
   final bool busy;

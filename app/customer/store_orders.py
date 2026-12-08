@@ -1,23 +1,23 @@
 """
-Step 2 - Multi-vendor cart aur vendor ke orders.
+Step 2 - Multi-vendor cart and vendor orders.
 
-Is file mein 2 hisse hain:
+This file has 2 parts:
 
 A) CART RULES  (customer side)
-   - cart mein ek waqt ek hi store ka maal (store = vendor, ya vendor_id=0 matlab shop ka apna maal)
-   - store ki delivery fee, minimum order aur open/closed checkout mein lagte hain
+   - the cart holds one store at a time (store = vendor, or vendor_id=0 for the shop's own items)
+   - the store's delivery fee, minimum order and open/closed apply at checkout
 
 B) VENDOR ORDER ACTIONS  (vendor side)
-   - naya order aane par vendor ko notification
+   - notify the vendor of a new order
    - Accept / Reject / Ready
-   - Reject par customer ko wajah ke saath notification + refund note + doosre stores ke suggestions
+   - on Reject: notify the customer with the reason + refund note + other store suggestions
 
-Order ka status purane SaleOrder statuses se hi chalta hai (admin ka kaam waise hi chalta rahe):
-    pending   -> vendor ke liye "New"
-    confirmed -> Accepted (tayyar ho raha hai)
-    ready     -> Ready (rider/customer ke liye tayyar)
-    delivered -> Deliver ho gaya (vendor khud mark karta hai; cash mil gaya)
-    cancelled -> Rejected (reject_reason ke saath)
+Order status uses the existing SaleOrder statuses (admin work continues as before):
+    pending   -> "New" for the vendor
+    confirmed -> Accepted (being prepared)
+    ready     -> Ready (for rider/customer)
+    delivered -> Delivered (vendor marks it; cash received)
+    cancelled -> Rejected (with reject_reason)
 """
 import logging
 from decimal import Decimal
@@ -28,18 +28,18 @@ logger = logging.getLogger(__name__)
 
 ZERO = Decimal('0.00')
 
-# Vendor reject karte waqt in mein se wajah chunta hai
+# The vendor picks one of these reasons when rejecting
 REJECT_REASONS = [
-    ('out_of_stock', 'Item abhi stock mein nahi'),
-    ('store_busy', 'Store abhi bohat busy hai'),
-    ('store_closed', 'Store band ho raha hai'),
-    ('out_of_area', 'Aap ke area mein delivery nahi'),
-    ('price_issue', 'Item ki price/detail mein ghalti'),
-    ('other', 'Doosri wajah'),
+    ('out_of_stock', 'Item is out of stock'),
+    ('store_busy', 'Store is very busy right now'),
+    ('store_closed', 'Store is closing'),
+    ('out_of_area', 'No delivery in your area'),
+    ('price_issue', 'Problem with item price/details'),
+    ('other', 'Other reason'),
 ]
 REJECT_REASON_LABELS = dict(REJECT_REASONS)
 
-# vendor action -> (status se, status par, naya status)
+# vendor action -> (from statuses, new status)
 ACTIONS = {
     'accept': (('pending',), 'confirmed'),
     'reject': (('pending',), 'cancelled'),
@@ -53,7 +53,7 @@ ACTIONS = {
 # ============================================================
 
 def _vendor_ids_in_cart(cart):
-    """Cart ke items kin stores ke hain. 0 = shop ka apna maal. Purane session items (vendor_id ke baghair) DB se."""
+    """Which stores the cart items belong to. 0 = shop's own. Old session items (no vendor_id) are read from the DB."""
     ids = set()
     missing = []
     for item in (cart or {}).values():
@@ -69,13 +69,13 @@ def _vendor_ids_in_cart(cart):
 
 
 def cart_store_id(cart):
-    """Cart ka store id (0 = shop). Cart khali ho to None."""
+    """The cart's store id (0 = shop). None if the cart is empty."""
     ids = _vendor_ids_in_cart(cart)
     return sorted(ids)[0] if ids else None
 
 
 def get_store_profile(vendor_id):
-    """vendor_id ka VendorProfile (ya None: shop ka apna maal / profile nahi)."""
+    """VendorProfile for vendor_id (or None: shop's own items / no profile)."""
     if not vendor_id:
         return None
     from ..models import VendorProfile
@@ -83,7 +83,7 @@ def get_store_profile(vendor_id):
 
 
 def store_name(vendor_id):
-    """Customer ko dikhane wala store ka naam."""
+    """Store name shown to the customer."""
     prof = get_store_profile(vendor_id)
     if prof:
         return prof.business_name
@@ -94,9 +94,9 @@ def store_name(vendor_id):
 
 def cart_store_rules(cart, subtotal):
     """
-    Cart ke store ke qaide: delivery fee, minimum order, open/closed.
+    Rules of the cart's store: delivery fee, minimum order, open/closed.
 
-    Shop ke apne maal (vendor_id=0) par kuch nahi lagta - purana delivery system chalta hai.
+    Nothing applies to the shop's own items (vendor_id=0) - the old delivery system is used.
     """
     ids = _vendor_ids_in_cart(cart)
     vendor_id = sorted(ids)[0] if ids else 0
@@ -129,12 +129,12 @@ def cart_store_rules(cart, subtotal):
         'time_text': f"{prof.delivery_time_min}-{prof.delivery_time_max} min",
     })
     if not prof.is_open_now:
-        rules['closed_message'] = f'{prof.business_name} abhi band hai, baad mein order karein.'
+        rules['closed_message'] = f'{prof.business_name} is currently closed, please order later.'
     return rules
 
 
 def vendor_delivery_info(rules):
-    """calculate_delivery_charges jaisa dict, par store ki apni fee ke sath."""
+    """Dict like calculate_delivery_charges, but with the store's own fee."""
     fee = rules['delivery_fee']
     return {
         'charges': fee,
@@ -158,21 +158,21 @@ def vendor_delivery_options(rules):
 
 
 def validate_cart_for_order(cart, subtotal):
-    """Order se pehle check. Masla ho to message (str) lautata hai, theek ho to None."""
+    """Check before ordering. Returns a message (str) if there is a problem, else None."""
     rules = cart_store_rules(cart, subtotal)
     if rules['mixed']:
-        return 'Cart mein alag alag stores ka maal hai. Cart khali karke ek hi store se order karein.'
+        return 'Your cart has items from different stores. Clear the cart and order from one store.'
     if rules['is_vendor_store']:
         if not rules['is_open']:
             return rules['closed_message']
         if not rules['min_ok']:
-            return (f"{rules['name']} ka minimum order Rs. {rules['min_order']:,.0f} hai. "
-                    f"Aur Rs. {rules['short_by']:,.0f} ka maal add karein.")
+            return (f"{rules['name']} has a minimum order of Rs. {rules['min_order']:,.0f}. "
+                    f"Add Rs. {rules['short_by']:,.0f} more.")
     return None
 
 
 def store_order_fields(cart, cart_data, payment_method):
-    """SaleOrder.objects.create(...) mein lagane wali store ki fields."""
+    """Store fields for SaleOrder.objects.create(...)."""
     rules = cart_data.get('store') or cart_store_rules(cart, cart_data.get('subtotal', 0))
     prof = rules.get('profile')
     return {
@@ -197,9 +197,9 @@ def order_payable_total(order):
 
 def order_admin_users():
     """
-    Naye order / cancel / refund ki khabar kin ko milni chahiye: superuser + shop admin (staff) users.
-    Vendor, customer, rider aur shareholder accounts is list mein nahi aate.
-    Pehle sirf superuser the - is liye shop admin (staff) ko bell/email nahi milti thi.
+    Who should hear about new orders / cancels / refunds: superusers + shop admin (staff) users.
+    Vendor, customer, rider and shareholder accounts are excluded.
+    Earlier only superusers were included, so shop admins got no bell/email.
     """
     from django.contrib.auth.models import User
     from django.db.models import Q
@@ -212,10 +212,10 @@ def order_admin_users():
 
 def admin_alert_emails():
     """
-    Order alert email ke address (duplicates ke baghair). Sources:
-      1. superuser + staff users ki email
+    Email addresses for order alerts (no duplicates). Sources:
+      1. email of superuser + staff users
       2. settings.ORDER_ALERT_EMAILS (.env: ORDER_ALERT_EMAILS=a@x.com,b@y.com)
-      3. Agar upar se kuch na mile to Company ki email (taake alert kabhi gum na ho)
+      3. if none of the above, the Company email (so an alert is never lost)
     """
     from django.conf import settings
     seen, out = set(), []
@@ -241,13 +241,13 @@ def admin_alert_emails():
 
 
 def notify_admins(title, message, link=None, kind='info', email=True):
-    """Sab admin / shop admin users ko in-app (bell) notification."""
+    """In-app (bell) notification to all admin / shop admin users."""
     for admin in order_admin_users():
         _notify(admin, title, message, link, kind, email=email)
 
 
 def notify_vendor_user(order, title, message, link='/shop/vendor/orders/', kind='info'):
-    """Order ke store (vendor) ko bell notification."""
+    """Bell notification to the order's store (vendor)."""
     if not order.vendor_id:
         return
     prof = get_store_profile(order.vendor_id)
@@ -262,7 +262,7 @@ def _notify(user, title, message, link=None, kind='info', email=True):
         from ..models import Notification
         Notification.send(user=user, title=title, message=message,
                           notification_type=kind, category='sales', link=link, send_email=email)
-    except Exception as exc:  # notification se order kabhi na rukey
+    except Exception as exc:  # a notification must never block the order
         logger.error("Notification error: %s", exc)
 
 
@@ -272,14 +272,14 @@ def _customer_user(order):
 
 
 def notify_vendor_new_order(order):
-    """Naya order aane par vendor ko in-app notification (vendor dashboard/navbar mein)."""
+    """In-app notification to the vendor on a new order (vendor dashboard/navbar)."""
     if not order.vendor_id:
         return
     prof = get_store_profile(order.vendor_id)
     if not prof:
         return
     try:
-        # Phone par push (app band ho tab bhi). Fail ho to order kabhi na ruke.
+        # Phone push (even when the app is closed). A failure must never block the order.
         from .. import vendor_push
         vendor_push.notify_new_order(order.pk)
     except Exception:
@@ -293,7 +293,7 @@ def notify_vendor_new_order(order):
          f'Dashboard mein Accept ya Reject karein.'),
         link='/shop/vendor/orders/',
         kind='sale',
-        email=False,   # vendor ko dedicated email email_new_order se jati hai
+        email=False,   # the vendor gets a dedicated email from email_new_order
     )
 
 
@@ -307,7 +307,7 @@ def _order_items(order):
 
 
 def vendor_email_for(vendor_id):
-    """Vendor ki email: portal user ki email, warna Vendor record ki (agar ho)."""
+    """Vendor email: the portal user's, else the Vendor record's (if any)."""
     prof = get_store_profile(vendor_id)
     if not prof:
         return ''
@@ -316,8 +316,8 @@ def vendor_email_for(vendor_id):
 
 def email_new_order(order, request=None):
     """
-    Naya order aane par EMAIL: vendor ko (agar order kisi store ka hai) aur admin(s) ko (superusers).
-    Order kabhi nahi rukta: koi bhi ghalti log hoti hai. Transaction commit hone ke baad bhejti hai.
+    EMAIL on a new order: to the vendor (if it is a store order) and the admin(s) (superusers).
+    The order is never blocked: errors are logged. Sends after the transaction commits.
     """
     from django.db import transaction
 
@@ -366,7 +366,7 @@ def email_new_order(order, request=None):
 
 
 def whatsapp_link(phone, text):
-    """wa.me link (khud send nahi hota - vendor click karke bhejta hai)."""
+    """wa.me link (not sent automatically - the vendor clicks to send)."""
     try:
         from ..whatsapp_utils import WhatsAppSender
         res = WhatsAppSender.send_direct_message(phone, text)
@@ -378,22 +378,22 @@ def whatsapp_link(phone, text):
 def customer_whatsapp_text(order, action):
     shop = store_name(order.vendor_id)
     if action == 'accept':
-        eta = f" Taqreeban {order.prep_minutes} minute mein tayyar hoga." if order.prep_minutes else ''
-        return f"✅ {shop}: Aap ka order #{order.order_no} qubool ho gaya.{eta}"
+        eta = f" It will be ready in about {order.prep_minutes} min." if order.prep_minutes else ''
+        return f"✅ {shop}: Your order #{order.order_no} has been accepted.{eta}"
     if action == 'ready':
-        return f"📦 {shop}: Aap ka order #{order.order_no} tayyar hai."
+        return f"📦 {shop}: Your order #{order.order_no} is ready."
     if action == 'delivered':
-        return f"🎉 {shop}: Aap ka order #{order.order_no} deliver ho gaya. Shukriya!"
+        return f"🎉 {shop}: Your order #{order.order_no} has been delivered. Thank you!"
     if action == 'reject':
-        return (f"❌ {shop}: Maazrat, order #{order.order_no} qubool nahi ho saka. "
-                f"Wajah: {order.reject_reason}")
+        return (f"❌ {shop}: Sorry, order #{order.order_no} could not be accepted. "
+                f"Reason: {order.reject_reason}")
     return ''
 
 
 def suggest_other_stores(order, limit=3):
     """
-    Reject hone par naye stores: wahi category ka maal bechne wale, abhi khule hue.
-    Pehle same category wale, phir koi bhi khula store.
+    Other stores to suggest after a rejection: selling the same category and open now.
+    Same-category stores first, then any open store.
     """
     from ..models import Product, VendorProfile
 
@@ -422,19 +422,19 @@ def suggest_other_stores(order, limit=3):
 
 
 def refund_note(order):
-    """Reject par paisa ka message. COD mein kuch kata hi nahi hota."""
+    """Money message on rejection. With COD nothing was charged."""
     if (order.payment_method or 'cod') == 'cod':
-        return 'Cash on Delivery tha, is liye aap se koi paisa nahi liya gaya.'
-    return ('Aap ne online payment ki thi to poori raqam wapas ki jayegi. '
-            'Refund mein masla ho to humse rabta karein.')
+        return 'It was Cash on Delivery, so you have not been charged.'
+    return ('Your online payment will be fully refunded. '
+            'Contact us if there is a problem with the refund.')
 
 
 class OrderActionError(Exception):
-    """Vendor ke action mein masla (galat status, wajah nahi di, ...). Message customer-friendly hota hai."""
+    """Problem with a vendor action (wrong status, no reason, ...). The message is user-friendly."""
 
 
 def clean_reject_reason(code, note):
-    """Chuni hui wajah + optional note -> customer ko dikhane wala text (max 200 chars)."""
+    """Chosen reason + optional note -> text shown to the customer (max 200 chars)."""
     code = (code or '').strip()
     label = REJECT_REASON_LABELS.get(code)
     note = (note or '').strip()
@@ -442,15 +442,15 @@ def clean_reject_reason(code, note):
         raise OrderActionError('Reject karne ki wajah chunein.')
     if code == 'other':
         if not note:
-            raise OrderActionError('"Doosri wajah" chunne par wajah likhna zaroori hai.')
+            raise OrderActionError('"Other reason" chunne par wajah likhna zaroori hai.')
         return note[:200]
     return (f'{label}. {note}' if note else label)[:200]
 
 
 def apply_vendor_action(order, action, *, user, prep_minutes=None, reason_code='', reason_note=''):
     """
-    Vendor ka action lagao. order select_for_update ke andar (transaction.atomic) hona chahiye.
-    Nakaam hone par OrderActionError.
+    Apply the vendor's action. order must be inside select_for_update (transaction.atomic).
+    Raises OrderActionError on failure.
     """
     if action not in ACTIONS:
         raise OrderActionError('Ghalat action.')
@@ -474,10 +474,10 @@ def apply_vendor_action(order, action, *, user, prep_minutes=None, reason_code='
 
 def auto_invoice_delivered(order, user):
     """
-    Delivered hote hi invoice (Sale) khud bana do, poora PAID (COD cash mil chuka / online pehle ada).
-    Is se vendor dashboard ki sales/commission bharti hain, stock kam hota hai aur accounts ban jate hain.
-    Kuch bhi fail ho (stock kam, month locked...) to delivery na ruke: order Delivered hi rehta hai
-    aur admin ko notification milti hai ke manually invoice banaye.
+    Create the invoice (Sale) automatically on delivery, fully PAID (COD cash received / paid online).
+    This fills vendor dashboard sales/commission, reduces stock and creates accounts.
+    If anything fails (low stock, locked month...) delivery is not blocked: the order stays Delivered
+    and the admin is notified to create the invoice manually.
     """
     from django.db import transaction
     from ..models import Sale, SaleItem
@@ -497,7 +497,7 @@ def auto_invoice_delivered(order, user):
             )
             for item in order.items.all():
                 SaleItem.objects.create(sale=sale, product=item.product, qty=item.qty, price=item.price)
-            # Poora paid: items ki raqam customer ne (COD cash / online) de di hai
+            # Fully paid: the customer has paid for the items (COD cash / online)
             sale.paid = sale.total_amount()
             sale.save()
             order.status = 'invoiced'
@@ -518,21 +518,21 @@ def auto_invoice_delivered(order, user):
 
 
 def after_vendor_action(order, action, user):
-    """Customer (aur reject par admin) ko batao."""
+    """Tell the customer (and the admin on rejection)."""
     link = f'/shop/order/{order.id}/'
     cust_user = _customer_user(order)
     shop = store_name(order.vendor_id)
 
     if action == 'accept':
-        eta = f'\nTayyar hone mein ~{order.prep_minutes} minute.' if order.prep_minutes else ''
-        _notify(cust_user, f'✅ Order #{order.order_no} qubool ho gaya',
-                f'{shop} ne aap ka order qubool kar liya.{eta}', link, 'success')
+        eta = f'\nReady in about {order.prep_minutes} min.' if order.prep_minutes else ''
+        _notify(cust_user, f'✅ Order #{order.order_no} accepted',
+                f'{shop} accepted your order.{eta}', link, 'success')
     elif action == 'ready':
-        _notify(cust_user, f'📦 Order #{order.order_no} tayyar hai',
-                f'{shop} ka maal tayyar hai.', link, 'info')
+        _notify(cust_user, f'📦 Order #{order.order_no} is ready',
+                f'Your items from {shop} are ready.', link, 'info')
     elif action == 'delivered':
-        _notify(cust_user, f'🎉 Order #{order.order_no} deliver ho gaya',
-                f'{shop} ka order aap tak pahunch gaya. Shukriya!', link, 'success')
+        _notify(cust_user, f'🎉 Order #{order.order_no} delivered',
+                f'Your order from {shop} has arrived. Thank you!', link, 'success')
         try:
             from django.contrib.auth.models import User
             for admin in order_admin_users():
@@ -544,10 +544,10 @@ def after_vendor_action(order, action, user):
         except Exception as exc:
             logger.error("Delivered notify error: %s", exc)
     elif action == 'reject':
-        _notify(cust_user, f'❌ Order #{order.order_no} reject ho gaya',
-                f'{shop} ne order qubool nahi kiya.\nWajah: {order.reject_reason}\n{refund_note(order)}',
+        _notify(cust_user, f'❌ Order #{order.order_no} rejected',
+                f'{shop} did not accept the order.\nReason: {order.reject_reason}\n{refund_note(order)}',
                 link, 'warning')
-        # Online payment ho to admin ko refund yaad dilao
+        # For online payments, remind the admin to refund
         if (order.payment_method or 'cod') != 'cod':
             try:
                 from django.contrib.auth.models import User

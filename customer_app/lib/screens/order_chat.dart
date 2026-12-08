@@ -9,7 +9,7 @@ import '../utils.dart';
 import '../widgets/content_width.dart';
 import '../widgets/empty_state.dart';
 
-/// Paigham jo bheja ja raha hai (ya fail ho gaya) - server ki list mein aane se pehle.
+/// A message that is being sent (or failed) - before it appears in the server list.
 class _Pending {
   final int key;
   final String text;
@@ -18,9 +18,9 @@ class _Pending {
   _Pending(this.key, this.text, {this.failed = false, this.error = ''});
 }
 
-/// Order ki chat (Phase C10): bubbles, "support likh raha hai", nayi aamad ka khud taza hona (har 5 second).
-/// Yeh Support (admin / AI) se chat hai; har order ki apni chat hai taake support ko pata ho kis order ki baat hai.
-/// Store / rider se baat ke liye call button hai (order detail / live map par).
+/// Order chat (Phase C10): bubbles, "support is typing", new messages refresh automatically (every 5 seconds).
+/// This is a chat with Support (admin / AI); each order has its own chat so support knows which order is being discussed.
+/// To talk to the store / rider there is a call button (on order detail / the live map).
 class OrderChatScreen extends StatefulWidget {
   final int orderId;
   final String orderNo;
@@ -32,7 +32,7 @@ class OrderChatScreen extends StatefulWidget {
 
 class _OrderChatScreenState extends State<OrderChatScreen> {
   static const Duration _poll = Duration(seconds: 5);
-  static const List<String> _quick = ['Order kab tak aayega?', 'Order mein tabdeeli karni hai', 'Rider ka pata chahiye'];
+  static const List<String> _quick = ['When will my order arrive?', 'I want to change my order', 'Where is my rider?'];
 
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
@@ -86,7 +86,7 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
         _closed = d.closed;
         if (fresh.isNotEmpty) {
           _msgs.addAll(fresh);
-          // apne bheje paigham jo ab server ki list mein aa gaye (pending se hata do)
+          // your own sent messages that now appear in the server list (remove from pending)
           for (final m in fresh.where((m) => m.mine)) {
             final i = _pending.indexWhere((p) => !p.failed && p.text == m.text);
             if (i >= 0) _pending.removeAt(i);
@@ -148,7 +148,7 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
         _closed = false;
       });
       _toBottom(force: true);
-      // support / bot ka jawab jaldi dikhane ke liye
+      // to show the support / bot reply quickly
       Future.delayed(const Duration(seconds: 2), () {
         if (mounted) _fetch();
       });
@@ -174,7 +174,7 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Support se chat', style: TextStyle(fontSize: 18)),
+            const Text('Chat with support', style: TextStyle(fontSize: 18)),
             Text('Order #${widget.orderNo}', style: const TextStyle(fontSize: 12.5, color: kMuted, fontWeight: FontWeight.w600)),
           ],
         ),
@@ -194,11 +194,11 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
       final e = _error!;
       return EmptyState(
         icon: e.status == 404 ? Icons.search_off_rounded : (e.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded),
-        title: e.status == 404 ? 'Yeh order nahi mila' : (e.isNetwork ? 'Internet nahi hai' : 'Chat nahi khul saki'),
+        title: e.status == 404 ? 'Order not found' : (e.isNetwork ? 'No internet connection' : 'Could not load chat'),
         message: e.message,
         action: e.status == 404
-            ? FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Wapas'))
-            : FilledButton(onPressed: () => _fetch(first: true), child: const Text('Dobara koshish karein')),
+            ? FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Go back'))
+            : FilledButton(onPressed: () => _fetch(first: true), child: const Text('Try again')),
       );
     }
     final empty = _msgs.isEmpty && _pending.isEmpty;
@@ -212,7 +212,7 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
               width: double.infinity,
               color: const Color(0xFFFEF3C7),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: const Text('Pichli chat band ho chuki hai. Naya paigham bhejne par nayi chat shuru hogi.',
+              child: const Text('The previous chat has ended. Sending a new message will start a new chat.',
                   style: TextStyle(color: Color(0xFF92400E), fontWeight: FontWeight.w600, fontSize: 13)),
             ),
           Expanded(
@@ -237,7 +237,7 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
                       }
                       return const Padding(
                         padding: EdgeInsets.only(left: 4, top: 4),
-                        child: Text('Support likh raha hai…', style: TextStyle(color: kMuted, fontStyle: FontStyle.italic)),
+                        child: Text('Support is typing…', style: TextStyle(color: kMuted, fontStyle: FontStyle.italic)),
                       );
                     },
                   ),
@@ -256,10 +256,10 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
           const SizedBox(height: 24),
           const CircleAvatar(radius: 36, backgroundColor: kOrangeSoft, child: Icon(Icons.support_agent_rounded, size: 38, color: kOrange)),
           const SizedBox(height: 14),
-          Text('Order #${widget.orderNo} ke baare mein poochhein',
+          Text('Ask about Order #${widget.orderNo}',
               textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk)),
           const SizedBox(height: 6),
-          const Text('Hamari team ya assistant jawab dega.', textAlign: TextAlign.center, style: TextStyle(color: kMuted)),
+          const Text('Our team or assistant will reply.', textAlign: TextAlign.center, style: TextStyle(color: kMuted)),
           const SizedBox(height: 16),
           Wrap(
             alignment: WrapAlignment.center,
@@ -296,12 +296,12 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
                     textCapitalization: TextCapitalization.sentences,
                     keyboardType: TextInputType.multiline,
                     onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(hintText: 'Paigham likhein…', counterText: '', isDense: true),
+                    decoration: const InputDecoration(hintText: 'Type a message…', counterText: '', isDense: true),
                   ),
                 ),
                 const SizedBox(width: 6),
                 IconButton.filled(
-                  tooltip: 'Bhejein',
+                  tooltip: 'Send',
                   onPressed: _sending || _input.text.trim().isEmpty ? null : _send,
                   icon: const Icon(Icons.send_rounded),
                 ),
@@ -372,7 +372,7 @@ class _Bubble extends StatelessWidget {
                 onTap: onRetry,
                 child: Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Text(errorText.isEmpty ? 'Nahi gaya. Dobara bhejne ke liye dabayein.' : '$errorText  •  Dobara bhejein',
+                  child: Text(errorText.isEmpty ? 'Not sent. Tap to send again.' : '$errorText  •  Resend',
                       style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 12, fontWeight: FontWeight.w700)),
                 ),
               )

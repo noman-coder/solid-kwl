@@ -17,7 +17,7 @@ import '../widgets/skeleton.dart';
 import 'product_detail.dart';
 import 'store_detail.dart';
 
-/// Search screen kholo (Home ki search bar se). `initial` mein lafz / filter ho to seedha nateeje khulte hain.
+/// Open the search screen (from the Home search bar). If `initial` has a word / filter, results open straight away.
 Future<void> openSearch(BuildContext context, {ProductQuery initial = const ProductQuery()}) {
   return Navigator.of(context).push<void>(
     MaterialPageRoute<void>(builder: (_) => SearchScreen(initial: initial)),
@@ -26,8 +26,8 @@ Future<void> openSearch(BuildContext context, {ProductQuery initial = const Prod
 
 enum _Mode { idle, suggest, results }
 
-/// Phase C6: products ki talash. Likhte waqt suggestions (products / stores / categories + "kya aap ye dhoondh rahe the"),
-/// pehle ki talashein, nateeje grid mein (filter + tarteeb sheet), galat spelling par bhi sahi nateeje.
+/// Phase C6: product search. Suggestions while typing (products / stores / categories + "did you mean"),
+/// recent searches, results in a grid (filter + sort sheet), correct results even with wrong spelling.
 class SearchScreen extends StatefulWidget {
   final ProductQuery initial;
   const SearchScreen({super.key, this.initial = const ProductQuery()});
@@ -50,7 +50,7 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _suggestLoading = false;
   int _suggestSeq = 0;
 
-  // nateeje
+  // results
   ProductQuery _query = const ProductQuery();
   ProductListData? _meta;
   List<ProductItem> _items = [];
@@ -64,10 +64,10 @@ class _SearchScreenState extends State<SearchScreen> {
   int _seq = 0;
 
   static const List<SortOption> _fallbackSorts = [
-    SortOption(key: 'newest', label: 'Naye pehle'),
-    SortOption(key: 'price_low', label: 'Qeemat: kam se zyada'),
-    SortOption(key: 'price_high', label: 'Qeemat: zyada se kam'),
-    SortOption(key: 'name', label: 'Naam (A-Z)'),
+    SortOption(key: 'newest', label: 'Newest first'),
+    SortOption(key: 'price_low', label: 'Price: low to high'),
+    SortOption(key: 'price_high', label: 'Price: high to low'),
+    SortOption(key: 'name', label: 'Name (A-Z)'),
   ];
 
   @override
@@ -107,7 +107,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 420) _loadMore();
   }
 
-  // ---------------------------------------------------------------- likhna / suggestions
+  // ---------------------------------------------------------------- typing / suggestions
 
   void _onChanged(String text) {
     _debounce?.cancel();
@@ -143,7 +143,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _suggestLoading = false;
       });
     } catch (_) {
-      // suggestions na aayen to bhi customer "dhoondhein" dabakar nateeje dekh sakta hai
+      // even if suggestions fail to load, the customer can tap "Search" to see results
       if (!mounted || my != _suggestSeq) return;
       setState(() {
         _suggest = null;
@@ -152,7 +152,7 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  // ---------------------------------------------------------------- nateeje
+  // ---------------------------------------------------------------- results
 
   void _submit(String text) {
     final t = text.trim();
@@ -168,7 +168,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _runQuery();
   }
 
-  /// Category dabane par: lafz hatao, sirf wo category dikhao.
+  /// On tapping a category: clear the text and show only that category.
   void _openCategory(CategoryRef c) {
     _debounce?.cancel();
     _suggestSeq++;
@@ -210,7 +210,7 @@ class _SearchScreenState extends State<SearchScreen> {
     } catch (_) {
       if (!mounted || my != _seq) return;
       setState(() {
-        _error = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+        _error = ApiException('Something went wrong. Please try again.', 0);
         _loading = false;
       });
     }
@@ -251,7 +251,7 @@ class _SearchScreenState extends State<SearchScreen> {
     for (final o in list) {
       if (o.key == key) return o.label;
     }
-    return 'Tarteeb';
+    return 'Sort';
   }
 
   Future<void> _pickSort() async {
@@ -270,7 +270,7 @@ class _SearchScreenState extends State<SearchScreen> {
           children: [
             const Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text('Tarteeb', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: kInk)),
+              child: Text('Sort', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: kInk)),
             ),
             for (final o in options)
               ListTile(
@@ -304,7 +304,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void _clearFilters() {
     _query = _query.copyWith(clearCategory: true, clearStore: true, clearPrice: true, inStock: false);
     if (_query.q.isEmpty) {
-      // na lafz na filter: wapas khali talash
+      // no text and no filter: back to the empty search
       setState(() {
         _mode = _Mode.idle;
         _items = [];
@@ -329,7 +329,7 @@ class _SearchScreenState extends State<SearchScreen> {
           onChanged: _onChanged,
           onSubmitted: _submit,
           decoration: InputDecoration(
-            hintText: 'Product, store ya category dhoondhein',
+            hintText: 'Search products, stores or categories',
             border: InputBorder.none,
             enabledBorder: InputBorder.none,
             focusedBorder: InputBorder.none,
@@ -338,7 +338,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 ? null
                 : IconButton(
                     icon: const Icon(Icons.close_rounded),
-                    tooltip: 'Saaf karein',
+                    tooltip: 'Clear',
                     onPressed: () {
                       _ctl.clear();
                       _onChanged('');
@@ -364,14 +364,14 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  // ---- khali: pehle ki talashein
+  // ---- idle: recent searches
 
   Widget _idleView() {
     if (_recent.isEmpty) {
       return const EmptyState(
         icon: Icons.search_rounded,
-        title: 'Kuch bhi dhoondhein',
-        message: 'Product, store ya category ka naam likhein. Spelling galat ho to bhi mil jata hai.',
+        title: 'Search for anything',
+        message: 'Type a product, store or category name. Wrong spelling still finds a match.',
       );
     }
     return ListView(
@@ -383,7 +383,7 @@ class _SearchScreenState extends State<SearchScreen> {
           child: Row(
             children: [
               const Expanded(
-                child: Text('Haal ki talashein',
+                child: Text('Recent searches',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk)),
               ),
               TextButton(
@@ -391,7 +391,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   await Api.clearRecentSearches();
                   if (mounted) setState(() => _recent = []);
                 },
-                child: const Text('Saaf karein'),
+                child: const Text('Clear'),
               ),
             ],
           ),
@@ -402,7 +402,7 @@ class _SearchScreenState extends State<SearchScreen> {
             title: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: IconButton(
               icon: const Icon(Icons.close_rounded, size: 20, color: kMuted),
-              tooltip: 'Hatayein',
+              tooltip: 'Remove',
               onPressed: () async {
                 await Api.removeRecentSearch(t);
                 await _loadRecent();
@@ -417,7 +417,7 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  // ---- likhte waqt: suggestions
+  // ---- while typing: suggestions
 
   Widget _suggestView() {
     final text = _ctl.text.trim();
@@ -429,13 +429,13 @@ class _SearchScreenState extends State<SearchScreen> {
         if (_suggestLoading) const LinearProgressIndicator(minHeight: 2, color: kOrange),
         ListTile(
           leading: const Icon(Icons.search_rounded, color: kOrange),
-          title: Text('"$text" dhoondhein', style: const TextStyle(fontWeight: FontWeight.w800)),
+          title: Text('Search "$text"', style: const TextStyle(fontWeight: FontWeight.w800)),
           onTap: () => _submit(text),
         ),
         if (d != null && d.didYouMean.isNotEmpty)
           ListTile(
             leading: const Icon(Icons.auto_fix_high_rounded, color: kGreen),
-            title: Text('Kya aap ye dhoondh rahe the: ${d.didYouMean}?',
+            title: Text('Did you mean: ${d.didYouMean}?',
                 style: const TextStyle(fontWeight: FontWeight.w700)),
             onTap: () => _submit(d.didYouMean),
           ),
@@ -473,14 +473,14 @@ class _SearchScreenState extends State<SearchScreen> {
         if (d != null && d.isEmpty && d.didYouMean.isEmpty && !_suggestLoading)
           const Padding(
             padding: EdgeInsets.fromLTRB(20, 16, 20, 0),
-            child: Text('Koi suggestion nahi mila. "Dhoondhein" dabakar poori talash karein.',
+            child: Text('No suggestions found. Tap "Search" to run the full search.',
                 style: TextStyle(color: kMuted)),
           ),
       ],
     );
   }
 
-  // ---- nateeje
+  // ---- results
 
   Widget _resultsView() {
     final meta = _meta;
@@ -518,7 +518,7 @@ class _SearchScreenState extends State<SearchScreen> {
       final hi = _query.priceMax;
       final label = lo != null && hi != null
           ? '${rs(lo)} - ${rs(hi)}'
-          : (lo != null ? '${rs(lo)} se upar' : '${rs(hi)} tak');
+          : (lo != null ? 'Above ${rs(lo)}' : 'Up to ${rs(hi)}');
       chips.add(_FilterChipTag(
           label: label,
           onRemove: () {
@@ -528,7 +528,7 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     if (_query.inStock) {
       chips.add(_FilterChipTag(
-          label: 'Sirf stock mein',
+          label: 'In stock only',
           onRemove: () {
             _query = _query.copyWith(inStock: false);
             _afterFilterRemoved();
@@ -546,7 +546,7 @@ class _SearchScreenState extends State<SearchScreen> {
               child: NoticeCard(
                 level: NoticeLevel.info,
                 icon: Icons.auto_fix_high_rounded,
-                text: '"${meta.q}" ke liye kuch nahi mila. "${meta.didYouMean}" ke nateeje dikha rahe hain.',
+                text: 'Nothing found for "${meta.q}". Showing results for "${meta.didYouMean}".',
               ),
             ),
           Row(
@@ -622,9 +622,9 @@ class _SearchScreenState extends State<SearchScreen> {
             height: 320,
             child: EmptyState(
               icon: e.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-              title: 'Products nahi aa sake',
+              title: 'Couldn\'t load products',
               message: e.message,
-              action: FilledButton(onPressed: _runQuery, child: const Text('Dobara koshish karein')),
+              action: FilledButton(onPressed: _runQuery, child: const Text('Try again')),
             ),
           ),
         ),
@@ -638,12 +638,12 @@ class _SearchScreenState extends State<SearchScreen> {
             height: 320,
             child: EmptyState(
               icon: Icons.search_off_rounded,
-              title: 'Koi product nahi mila',
+              title: 'No products found',
               message: hasText
-                  ? '"${_query.q}" se milta koi product is area mein nahi. Doosra lafz try karein.'
-                  : 'Is category / filter mein abhi koi product nahi.',
+                  ? 'No products matching "${_query.q}" in this area. Try a different word.'
+                  : 'There are no products in this category / filter yet.',
               action: _query.hasFilters
-                  ? OutlinedButton(onPressed: _clearFilters, child: const Text('Filters hatayein'))
+                  ? OutlinedButton(onPressed: _clearFilters, child: const Text('Clear filters'))
                   : null,
             ),
           ),
@@ -692,7 +692,7 @@ class _SearchScreenState extends State<SearchScreen> {
           child: TextButton.icon(
             onPressed: _loadMore,
             icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Aur products nahi aa sake - dobara'),
+            label: const Text('Couldn\'t load more products - try again'),
           ),
         ),
       );
@@ -701,7 +701,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 }
 
-// ---------------------------------------------------------------- chhote widgets
+// ---------------------------------------------------------------- small widgets
 
 class _SuggestHeader extends StatelessWidget {
   final String text;
@@ -734,7 +734,7 @@ class _FilterChipTag extends StatelessWidget {
   }
 }
 
-/// Filter sheet: category, qeemat ki hadd, sirf stock mein. "Lagayein" par naya ProductQuery wapas.
+/// Filter sheet: category, price range, in stock only. "Apply" returns the new ProductQuery.
 class _FilterSheet extends StatefulWidget {
   final ProductQuery query;
   final List<CategoryRef> categories;
@@ -820,7 +820,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 ),
                 const SizedBox(height: 16),
               ],
-              const Text('Qeemat (Rs)', style: TextStyle(fontWeight: FontWeight.w800, color: kInk)),
+              const Text('Price (Rs)', style: TextStyle(fontWeight: FontWeight.w800, color: kInk)),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -828,7 +828,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                     child: TextField(
                       controller: _min,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Kam az kam'),
+                      decoration: const InputDecoration(labelText: 'Minimum'),
                     ),
                   ),
                   const Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('-')),
@@ -836,7 +836,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                     child: TextField(
                       controller: _max,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Zyada se zyada'),
+                      decoration: const InputDecoration(labelText: 'Maximum'),
                     ),
                   ),
                 ],
@@ -846,7 +846,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 contentPadding: EdgeInsets.zero,
                 value: _inStock,
                 activeColor: kOrange,
-                title: const Text('Sirf stock mein', style: TextStyle(fontWeight: FontWeight.w700)),
+                title: const Text('In stock only', style: TextStyle(fontWeight: FontWeight.w700)),
                 onChanged: (v) => setState(() => _inStock = v),
               ),
               const SizedBox(height: 8),
@@ -854,7 +854,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 children: [
                   Expanded(child: OutlinedButton(onPressed: _reset, child: const Text('Reset'))),
                   const SizedBox(width: 12),
-                  Expanded(flex: 2, child: FilledButton(onPressed: _apply, child: const Text('Lagayein'))),
+                  Expanded(flex: 2, child: FilledButton(onPressed: _apply, child: const Text('Apply'))),
                 ],
               ),
             ],

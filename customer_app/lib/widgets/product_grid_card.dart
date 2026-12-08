@@ -6,7 +6,7 @@ import '../utils.dart';
 import 'fav_heart.dart';
 import 'net_image.dart';
 
-/// Grid ke columns aur har card ki unchai (chhote / bare phone aur text scale ke hisab se, taake kabhi overflow na ho).
+/// Grid columns and each card's height (based on small / large phones and text scale, so it never overflows).
 class GridMetrics {
   final int columns;
   final double tileWidth;
@@ -15,26 +15,26 @@ class GridMetrics {
   const GridMetrics(this.columns, this.tileWidth, this.imageHeight, this.extent);
 }
 
-/// Search / list ka product card (tasveer, offer badge, naam, unit, qeemat, store). "Add" gol button tasveer ke kone par.
-/// Khatam stock / band store par button ki jagah saaf nishan - customer us par order nahi kar sakta.
+/// Product card for Search / lists (image, offer badge, name, unit, price, store). Round "Add" button on the image corner.
+/// For sold-out items / closed stores, a clear mark replaces the button - the customer cannot order it.
 class ProductGridCard extends StatelessWidget {
   final ProductItem item;
   final VoidCallback? onTap;
   final VoidCallback? onAdd;
 
-  /// Offer khatam hone ka chhota text (jaise "2 din baqi"); sirf tab dikhta hai jab koi aur badge na ho.
+  /// Short offer-expiry text (e.g. "2 days left"); shown only when there is no other badge.
   final String? endsText;
   const ProductGridCard({super.key, required this.item, this.onTap, this.onAdd, this.endsText});
 
   static const double spacing = 10;
 
-  /// `width`: grid ke liye dastiyab chaurai (padding ke baad). Do column kam az kam, bare screen par zyada.
+  /// `width`: width available to the grid (after padding). At least two columns, more on large screens.
   static GridMetrics metrics(BuildContext context, double width) {
     final cols = (width / 180).floor().clamp(2, 5).toInt();
     final tile = (width - spacing * (cols - 1)) / cols;
     final scale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3).toDouble();
     final image = tile * 0.82;
-    // naam (2 lines) + unit + qeemat + store ka naam + padding / faasle
+    // name (2 lines) + unit + price + store name + padding / gaps
     final extent = image + 18 + 84 * scale;
     return GridMetrics(cols, tile, image, extent);
   }
@@ -43,7 +43,7 @@ class ProductGridCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = item.card;
     final unavailable = !item.canAdd;
-    final badge = !p.storeOpen ? 'Store band' : (!p.inStock ? 'Khatam' : '');
+    final badge = !p.storeOpen ? 'Store closed' : (!p.inStock ? 'Sold out' : '');
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -123,7 +123,7 @@ class ProductGridCard extends StatelessWidget {
                         height: 36,
                         child: IconButton.filled(
                           onPressed: onAdd,
-                          tooltip: 'Cart mein dalein',
+                          tooltip: 'Add to cart',
                           padding: EdgeInsets.zero,
                           style: IconButton.styleFrom(backgroundColor: kOrange, foregroundColor: Colors.white),
                           icon: const Icon(Icons.add_rounded, size: 22),

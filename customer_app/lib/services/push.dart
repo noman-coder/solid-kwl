@@ -9,13 +9,13 @@ import 'package:permission_handler/permission_handler.dart';
 import '../utils.dart';
 import 'api.dart';
 
-/// Notification se aaya "kahan kholna hai" (server `customer_push.py` ka data).
+/// The "where to open" target that comes with a notification (data from the server `customer_push.py`).
 ///
 /// `type`: order_accepted | order_rejected | order_cancelled | order_ready | rider_assigned |
 ///         order_on_the_way | order_delivered | offer | test
 class PushTarget {
   final String type;
-  final int orderId; // 0 = is notification ka order nahi
+  final int orderId; // 0 = this notification has no order
   final String orderNo;
   final String title;
   final String body;
@@ -39,30 +39,30 @@ class PushTarget {
     );
   }
 
-  /// Tap par Order Detail khulni chahiye.
+  /// Tapping should open Order Detail.
   bool get hasOrder => orderId > 0;
 
-  /// Naye coupon / offer ka alert (Offers channel).
+  /// Alert for a new coupon / offer (Offers channel).
   bool get isOffer => type == 'offer';
 }
 
 /// Push notification (Firebase Cloud Messaging) - Phase C11.
 ///
-/// App band ho / screen lock ho - bas phone mein internet ho - order ka status badalte hi alert aata hai.
-/// Notification Android khud dikhata hai (app chalne ki zaroorat nahi). Server (customer_push.py) do channel par bhejta hai:
+/// Even with the app closed / the screen locked - as long as the phone has internet - an alert arrives as soon as the order status changes.
+/// Android shows the notification itself (the app does not need to be running). The server (customer_push.py) sends on two channels:
 ///   order_updates -> 'Order updates' (high importance)
-///   offers        -> 'Offers' (alag; customer phone ki settings se band kar sakta hai)
+///   offers        -> 'Offers' (separate; the customer can turn it off in the phone settings)
 ///
-/// Kaam:
-///  * [init]   main() mein ek dafa: Firebase + dono channel.
-///  * [start]  login ke baad: token lo, server par register karo, token badle to dobara,
-///             notification tap sunno (app band / background / khuli - teeno haalat).
-///  * [stop]   logout par: sunna band, is phone ka token hatao (is phone par alert nahi aayega).
+/// Tasks:
+///  * [init]   once in main(): Firebase + both channels.
+///  * [start]  after login: get the token, register it on the server, register again if the token changes,
+///             listen for notification taps (app closed / in background / open - all three cases).
+///  * [stop]   on logout: stop listening, remove this phone's token (this phone will no longer get alerts).
 ///
-/// APK Firebase config ke baghair bani ho to [init] khamoshi se band ho jata hai aur baqi app pehle jaisi chalti hai
-/// (orders ka 20-30 sec wala refresh phir bhi chalta hai).
+/// If the APK was built without the Firebase config, [init] silently does nothing and the rest of the app works as before
+/// (the 20-30 second refresh of orders still works).
 class Push {
-  /// Server (customer_push.py) in channel ids par bhejta hai.
+  /// The server (customer_push.py) sends to these channel IDs.
   static const String orderChannel = 'order_updates';
   static const String offersChannel = 'offers';
 
@@ -74,19 +74,19 @@ class Push {
   static Future<void>? _initFuture;
   static String? token;
 
-  /// App khuli ho aur push aaye: shell in-app banner dikhata hai.
+  /// When the app is open and a push arrives: the shell shows an in-app banner.
   static void Function(PushTarget)? onMessage;
 
-  /// Notification par tap (background ya app band se khuli): shell sahi screen kholta hai.
+  /// Tap on a notification (app opened from background or closed): the shell opens the right screen.
   static void Function(PushTarget)? onOpen;
 
   static PushTarget? _pendingOpen;
   static final List<StreamSubscription<dynamic>> _subs = [];
 
-  /// Is phone ka token server tak pahunch chuka hai?
+  /// Has this phone's token reached the server?
   static bool get registered => _registered;
 
-  /// main() mein ek dafa (dobara bulane par wahi pehla kaam). Firebase na ho to push band, app chalti rahe.
+  /// Once in main() (calling it again returns the first run). Without Firebase, push is off and the app keeps running.
   static Future<void> init() => _initFuture ??= _init();
 
   static Future<void> _init() async {
@@ -94,7 +94,7 @@ class Push {
       await Firebase.initializeApp();
       ready = true;
     } catch (e) {
-      debugPrint('Push band (Firebase config nahi): $e');
+      debugPrint('Push off (no Firebase config): $e');
       return;
     }
     try {
@@ -104,25 +104,25 @@ class Push {
       ));
       final android =
           plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-      // Android channel ki importance pehli dafa banne ke baad badalti nahi (customer phone ki settings se badal sakta hai).
+      // A channel's importance does not change after it is first created (the customer can change it in the phone settings).
       await android?.createNotificationChannel(const AndroidNotificationChannel(
         orderChannel,
         'Order updates',
-        description: 'Order qubool, tayyar, rider, raste mein aur deliver hone ke alert',
+        description: 'Alerts when an order is accepted, ready, assigned to a rider, on the way or delivered',
         importance: Importance.high,
       ));
       await android?.createNotificationChannel(const AndroidNotificationChannel(
         offersChannel,
         'Offers',
-        description: 'Naye coupon aur offers (ye alert aap band kar sakte hain)',
+        description: 'New coupons and offers (you can turn these alerts off)',
         importance: Importance.defaultImportance,
       ));
     } catch (e) {
-      debugPrint('Push channel nahi bane: $e');
+      debugPrint('Push channels could not be created: $e');
     }
   }
 
-  /// Notification ki ijazat di hui hai? (Android 12 aur purane par hamesha true.)
+  /// Is notification permission granted? (Always true on Android 12 and older.)
   static Future<bool> notificationsOn() async {
     try {
       return await Permission.notification.isGranted;
@@ -131,7 +131,7 @@ class Push {
     }
   }
 
-  /// Ye channel phone ki settings mein on hai? (Band ho to in-app banner bhi nahi dikhate.) Pata na chale to true.
+  /// Is this channel on in the phone settings? (If it is off, the in-app banner is not shown either.) True if unknown.
   static Future<bool> channelOn(String id) async {
     if (!ready) return true;
     try {
@@ -140,13 +140,13 @@ class Push {
       final list = await android?.getNotificationChannels();
       if (list == null) return true;
       for (final c in list) {
-        if (c.id == id) return c.importance.value != 0; // 0 = Importance.none (band)
+        if (c.id == id) return c.importance.value != 0; // 0 = Importance.none (off)
       }
     } catch (_) {}
     return true;
   }
 
-  /// Login ke baad. Bar bar call karna theek hai.
+  /// After login. Safe to call repeatedly.
   static Future<void> start() async {
     await init();
     if (!ready || _started) return;
@@ -160,11 +160,11 @@ class Push {
         _registered = false;
         ensureRegistered();
       }));
-      // App khuli hai: system notification nahi dikhata, shell in-app banner dikhata hai
+      // App is open: the system does not show a notification; the shell shows an in-app banner
       _subs.add(FirebaseMessaging.onMessage.listen((m) => onMessage?.call(PushTarget.fromMessage(m))));
-      // App background mein thi, notification par tap
+      // App was in the background, notification tapped
       _subs.add(FirebaseMessaging.onMessageOpenedApp.listen((m) => _opened(PushTarget.fromMessage(m))));
-      // App band thi, notification par tap se khuli (sirf ek dafa)
+      // App was closed and opened by tapping a notification (only once)
       if (!_initialHandled) {
         _initialHandled = true;
         final first = await FirebaseMessaging.instance.getInitialMessage();
@@ -172,11 +172,11 @@ class Push {
       }
     } catch (e) {
       _started = false;
-      debugPrint('Push start nahi hua: $e');
+      debugPrint('Push could not start: $e');
     }
   }
 
-  /// Token server par jaye. Net na ho to agli dafa dobara koshish ([sync] se).
+  /// Send the token to the server. Without internet, it is retried next time (via [sync]).
   static Future<void> ensureRegistered() async {
     final t = token;
     if (!ready || t == null || _registered || _registering || Api.token == null) return;
@@ -185,13 +185,13 @@ class Push {
       await Api.registerPushToken(t);
       _registered = true;
     } catch (_) {
-      // net band: agli dafa dobara
+      // no internet: try again next time
     } finally {
       _registering = false;
     }
   }
 
-  /// Chalu na ho to start, chalu ho to token register ki dobara koshish.
+  /// Start if not running; if running, retry registering the token.
   static Future<void> sync() => _started ? ensureRegistered() : start();
 
   static void _opened(PushTarget t) {
@@ -203,15 +203,15 @@ class Push {
     }
   }
 
-  /// Shell bante hi: tap pehle ho chuka ho to wo target milta hai (aur saaf ho jata hai).
+  /// As soon as the shell is built: if a tap already happened, that target is returned (and cleared).
   static PushTarget? takePendingOpen() {
     final v = _pendingOpen;
     _pendingOpen = null;
     return v;
   }
 
-  /// Logout / session khatam par: is phone ko push band. Server se token `Api.logout(pushToken:)` hata deta hai;
-  /// yahan FCM ka token bhi mita dete hain, taake purana token kabhi kaam na kare.
+  /// On logout / session end: turn push off for this phone. `Api.logout(pushToken:)` removes the token from the server;
+  /// here we also delete the FCM token, so the old token can never work again.
   static Future<void> stop() async {
     final subs = List<StreamSubscription<dynamic>>.of(_subs);
     _subs.clear();

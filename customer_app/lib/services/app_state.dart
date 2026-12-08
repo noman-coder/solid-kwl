@@ -8,31 +8,31 @@ import 'cart_controller.dart';
 import 'favorites_controller.dart';
 import 'push.dart';
 
-/// Chhota paigham jo shell snackbar mein dikhata hai (login / logout / session khatam).
+/// Short message that the shell shows in a snackbar (login / logout / session ended).
 class AppEvent {
   final String message;
   const AppEvent(this.message);
 }
 
-/// Poore app ki halat: kaun login hai, kaun sa tab khula hai.
-/// Guest (bina login) bhi app dekh sakta hai; login sirf checkout / account jaisi jagah par zaroori hota hai.
+/// State of the whole app: who is logged in and which tab is open.
+/// A guest (not logged in) can browse the app too; login is only required for places like checkout / account.
 class AppState extends ChangeNotifier {
   Customer? customer;
 
-  /// Phone se token / save kiya hua customer padh raha hai (bohat chhota waqt) - splash dikhta hai.
+  /// Reading the token / saved customer from the phone (a very short time) - the splash is shown.
   bool booting = true;
 
-  /// Bottom nav ka tab: 0 Home, 1 Stores, 2 Cart, 3 Orders, 4 Account.
+  /// Bottom nav tab: 0 Home, 1 Stores, 2 Cart, 3 Orders, 4 Account.
   int tab = 0;
 
-  /// Cart (Phase C7): login customer ka server cart ya guest ka local cart. Badalne par AppState bhi sunne walon ko batati hai
-  /// (tab ka badge khud badalta hai).
+  /// Cart (Phase C7): the logged-in customer's server cart or the guest's local cart. When it changes, AppState also notifies listeners
+  /// (the tab badge updates by itself).
   final CartController cart = CartController();
 
-  /// Cart ke items ki ginti (tab ke badge ke liye).
+  /// Number of items in the cart (for the tab badge).
   int get cartCount => cart.count;
 
-  /// Pasandida products / stores ki ids (Phase C12: dil ka nishan har card par). Guest ke liye khali.
+  /// IDs of favorite products / stores (Phase C12: the heart icon on every card). Empty for guests.
   final FavoritesController favorites = FavoritesController();
 
   AppState() {
@@ -42,34 +42,34 @@ class AppState extends ChangeNotifier {
 
   bool refreshing = false;
 
-  /// Push aane / app wapas khulne par barhta hai - Orders tab aur khula Order Detail isay dekh kar chupke se taza ho jate hain.
+  /// Increases when a push arrives / the app is reopened - the Orders tab and an open Order Detail watch it and refresh silently.
   int ordersVersion = 0;
 
-  /// Order ka status badalne ki khabar (push ya app wapas khuli): order screens taza hon.
+  /// Notification that an order status changed (push or app reopened): the order screens should refresh.
   void ordersChanged() {
     ordersVersion++;
     notifyListeners();
   }
 
-  /// Inbox mein na-parhi notifications (bell ka badge). Guest / logout par 0.
+  /// Unread notifications in the inbox (bell badge). 0 for guests / after logout.
   int unreadNotifications = 0;
 
-  /// Naya push aane par barhta hai - khuli Notifications screen isay dekh kar chupke se taza ho jati hai.
+  /// Increases when a new push arrives - an open Notifications screen watches it and refreshes silently.
   int notificationsVersion = 0;
 
-  /// Server se na-parhi ginti (chupke se; net na ho to purani ginti rehti hai).
+  /// Unread count from the server (silently; the old count stays if there is no internet).
   Future<void> refreshUnread() async {
     if (Api.token == null) return;
     try {
       final n = await Api.notificationsUnread();
-      if (Api.token == null) return; // is dauran logout ho gaya
+      if (Api.token == null) return; // logged out in the meantime
       setUnread(n);
     } catch (_) {
-      // net / server ka masla: badge purana rehne do
+      // internet / server problem: keep the old badge
     }
   }
 
-  /// Ginti seedhi lagao (inbox screen ne server se taza ginti li).
+  /// Set the count directly (the inbox screen fetched a fresh count from the server).
   void setUnread(int n) {
     final v = n < 0 ? 0 : n;
     if (v == unreadNotifications) return;
@@ -77,27 +77,27 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Push aayi (app khuli hai): inbox mein nayi entry hai - ginti aur khuli inbox taza.
+  /// A push arrived (the app is open): there is a new inbox entry - refresh the count and the open inbox.
   void notificationArrived() {
     notificationsVersion++;
     notifyListeners();
     unawaited(refreshUnread());
   }
 
-  /// Login hai to push chalu / token dobara register (bar bar bulana theek hai; guest ke liye kuch nahi).
+  /// If logged in, enable push / re-register the token (safe to call repeatedly; nothing for guests).
   void _syncPush() {
     if (Api.token != null) unawaited(Push.sync());
   }
 
-  /// Area / location badalne par barhta hai - Home (aur aglay phases mein Stores / Products) isay dekh kar dobara load hote hain.
+  /// Increases when the area / location changes - Home (and Stores / Products in later phases) watch it and reload.
   int areaVersion = 0;
 
-  /// Stores tab ko bheji gayi filter / search (Home ka banner, dukan ki qism, category, search bar se). Har request par
-  /// `storesRequestVersion` barhta hai; Stores tab usay dekh kar apne filters badal leta hai. 'focus': '1' = search box khule.
+  /// Filter / search sent to the Stores tab (from the Home banner, store type, category or search bar). On every request
+  /// `storesRequestVersion` increases; the Stores tab watches it and updates its filters. 'focus': '1' = open the search box.
   Map<String, String> storesRequest = const {};
   int storesRequestVersion = 0;
 
-  /// Chuna hua area ('' = sab areas). Phone mein save hota hai.
+  /// Chosen area ('' = all areas). Saved on the phone.
   String get area => Api.area;
   bool get areaChosen => Api.areaChosen;
 
@@ -106,7 +106,7 @@ class AppState extends ChangeNotifier {
 
   bool get loggedIn => Api.token != null && customer != null;
 
-  /// Token hai magar customer ka data abhi load ho raha hai.
+  /// A token exists but the customer data is still loading.
   bool get sessionLoading => Api.token != null && customer == null;
 
   Future<void> init() async {
@@ -124,7 +124,7 @@ class AppState extends ChangeNotifier {
     _syncPush();
   }
 
-  /// Taza customer server se. Net na ho to purana (phone mein save) dikhta rehta hai.
+  /// Fresh customer from the server. Without internet, the old (saved on the phone) one stays visible.
   Future<void> refreshMe() async {
     if (Api.token == null || refreshing) return;
     refreshing = true;
@@ -132,17 +132,17 @@ class AppState extends ChangeNotifier {
     try {
       final r = await Api.me();
       customer = r.customer;
-      _syncPush(); // net aaya: token server tak na pahuncha ho to ab pahunch jaye
+      _syncPush(); // internet is back: if the token did not reach the server earlier, it gets there now
     } on ApiException {
-      // authExpired ho to _onAuthExpired chal chuka; net ka masla ho to purana data rehne do
+      // on authExpired, _onAuthExpired has already run; on an internet problem keep the old data
     } catch (_) {
-      // ghair-mutawaqqa: purana data rehne do
+      // unexpected: keep the old data
     }
     refreshing = false;
     notifyListeners();
   }
 
-  /// Login / register / OTP ke baad customer lagao.
+  /// Set the customer after login / register / OTP.
   void setCustomer(Customer c) {
     customer = c;
     notifyListeners();
@@ -151,7 +151,7 @@ class AppState extends ChangeNotifier {
     unawaited(refreshUnread());
   }
 
-  /// Login ya register kamyab: customer lagao + (ho to) khush-aamdeed.
+  /// Login or register succeeded: set the customer + (if any) the welcome message.
   void onAuthenticated(Customer c, {String? message}) {
     customer = c;
     notifyListeners();
@@ -162,25 +162,25 @@ class AppState extends ChangeNotifier {
     unawaited(refreshUnread());
   }
 
-  /// Guest ka local cart server cart mein jode (login ke baad); kuch na jur sake to paigham.
+  /// Merge the guest's local cart into the server cart (after login); show a message if something could not be merged.
   Future<void> _mergeCartAfterLogin() async {
     final msg = await cart.onLogin();
     if (msg.isNotEmpty) say(msg);
   }
 
   Future<void> logout() async {
-    final pushToken = Push.token; // server se is phone ka token hatane ke liye
+    final pushToken = Push.token; // to remove this phone's token from the server
     await Api.logout(pushToken: pushToken);
-    unawaited(Push.stop()); // is phone par ab alert nahi aayega
+    unawaited(Push.stop()); // this phone will no longer get alerts
     customer = null;
     unreadNotifications = 0;
     favorites.reset();
     await cart.reset();
     notifyListeners();
-    say('Aap logout ho gaye.');
+    say('You have been logged out.');
   }
 
-  /// Account server par hat gaya (C15): token pehle hi mit chuka; phone ki baqi cheezen bhi saaf.
+  /// The account was deleted on the server (C15): the token is already cleared; clear everything else on the phone too.
   Future<void> accountDeleted() async {
     unawaited(Push.stop());
     customer = null;
@@ -191,29 +191,29 @@ class AppState extends ChangeNotifier {
   }
 
   void _onAuthExpired() {
-    unawaited(Push.stop()); // session khatam: is phone par alert band
+    unawaited(Push.stop()); // session ended: alerts are off on this phone
     customer = null;
     unreadNotifications = 0;
     favorites.reset();
     unawaited(cart.reset());
     notifyListeners();
-    say('Aap ka session khatam ho gaya. Dobara login karein.');
+    say('Your session has expired. Please log in again.');
   }
 
-  /// Area chuno (khali = sab areas): phone mein save, Home dobara load.
+  /// Choose an area (empty = all areas): save on the phone and reload Home.
   Future<void> setArea(String value) async {
     await Api.saveArea(value);
     areaVersion++;
     notifyListeners();
   }
 
-  /// GPS location badli / hatai gayi (faasle dobara hisab hon).
+  /// The GPS location was changed / removed (distances are recalculated).
   void locationChanged() {
     areaVersion++;
     notifyListeners();
   }
 
-  /// Stores tab kholo (filters ke saath): Home ke banner / dukan ki qism / category / search bar se.
+  /// Open the Stores tab (with filters): from the Home banner / store type / category / search bar.
   /// Params: q, sort, open, free, top, new, type, category, focus.
   void openStores([Map<String, String> params = const {}]) {
     storesRequest = Map<String, String>.unmodifiable(params);
@@ -243,20 +243,20 @@ class AppState extends ChangeNotifier {
   }
 }
 
-/// Widget tree mein `AppScope.of(context)` se AppState milti hai (badalne par widget khud dobara bante hain).
+/// In the widget tree, AppState is available via `AppScope.of(context)` (widgets rebuild automatically on changes).
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child}) : super(notifier: state);
 
   static AppState of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
-    assert(scope != null, 'AppScope nahi mila');
+    assert(scope != null, 'AppScope not found');
     return scope!.notifier!;
   }
 
-  /// Bina sunne (rebuild ke baghair) AppState: button dabane jaise kaam ke liye.
+  /// AppState without listening (no rebuild): for actions such as button presses.
   static AppState read(BuildContext context) {
     final el = context.getElementForInheritedWidgetOfExactType<AppScope>();
-    assert(el != null, 'AppScope nahi mila');
+    assert(el != null, 'AppScope not found');
     return (el!.widget as AppScope).notifier!;
   }
 }

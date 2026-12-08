@@ -1,28 +1,28 @@
 """
-Customer Android app ki JSON API - Phase C10: Live tracking + chat.
+Customer Android app JSON API - Phase C10: Live tracking + chat.
 
-Endpoints (sab `api/customer/...`, login zaroori):
-    GET  orders/{id}/track/                rider ki taza location, ETA, store / ghar ke nishan
-    GET  orders/{id}/chat/?after_id=       is order ki chat ke paigham (after_id=0: aakhri 50)
+Endpoints (all under `api/customer/...`, login required):
+    GET  orders/{id}/track/                latest rider location, ETA, store / home markers
+    GET  orders/{id}/chat/?after_id=       messages of this order's chat (after_id=0: the last 50)
     POST orders/{id}/chat/send/            {message}
-    GET  chat/unread/?order=               na-parhe paighamon ki ginti (order= ho to sirf us order ki chat)
+    GET  chat/unread/?order=               unread message count (with order=, only that order's chat)
 
-Logic naya nahi likha, web ka hi reuse hai:
-    views_customer_portal : order_live_location (rider tabhi dikhta hai jab DeliveryInfo picked_up / in_transit ho,
-                            2 minute se purani location `stale`), chat_send_message / chat_get_messages /
-                            chat_unread_count (ChatConversation / ChatMessage, AI jawab jab admin online na ho,
-                            admin ko Notification)
-    geo                   : haversine_km (faasla)
+No new logic was written; this reuses the web code:
+    views_customer_portal : order_live_location (the rider is shown only when DeliveryInfo is picked_up / in_transit,
+                            a location older than 2 minutes is `stale`), chat_send_message / chat_get_messages /
+                            chat_unread_count (ChatConversation / ChatMessage, AI reply when no admin is online,
+                            Notification to the admin)
+    geo                   : haversine_km (distance)
 
-Farq / dhyan dene wali baatein:
-- Mojooda chat customer <-> SUPPORT (admin panel + AI) ki hai; store ya rider ke sath chat ka koi table / panel
-  nahi hai. Is liye app mein "Support se chat" hai, aur store / rider se baat call button se. Har order ki apni
-  conversation hai (`subject` = "Order #<no>"), taake admin ko pata ho kis order ki baat hai. Koi nayi table / migration nahi.
-- Privacy: sirf apna order (doosre ka -> 404 JSON). Rider ki location aur phone sirf tab jab order chal raha ho
-  aur rider raste mein ho; delivered / cancel par `active: false` aur koi location nahi.
-- Chat band (admin ne close ki) ho to agla paigham naye sire se nayi conversation banata hai.
-- Rate limit: 10 paigham / minute (web jaisa). Paigham 2000 characters tak.
-- Admin ko Notification; AI / auto jawab try/except mein (fail ho to bhi paigham save rahta hai).
+Differences / things to note:
+- The existing chat is customer <-> SUPPORT (admin panel + AI); there is no table / panel for chat with the store or rider.
+  So the app has "Chat with support", and talking to the store / rider is done with the call button. Each order has its own
+  conversation (`subject` = "Order #<no>") so the admin knows which order is being discussed. No new table / migration.
+- Privacy: own order only (another customer's -> 404 JSON). The rider's location and phone are shown only while the order is in progress
+  and the rider is on the way; for delivered / cancelled orders `active: false` and no location.
+- If the chat is closed (by the admin), the next message starts a new conversation.
+- Rate limit: 10 messages / minute (like the web). Messages up to 2000 characters.
+- Notification to the admin; the AI / auto reply runs inside try/except (the message is saved even if it fails).
 """
 import logging
 
@@ -38,9 +38,9 @@ from .views_customer_orders import (ACTIVE_STATUSES, DELIVERY_ACTIVE, _delivery_
 
 logger = logging.getLogger(__name__)
 
-STALE_SECONDS = 120            # web jaisa: 2 minute se purani location = "location ruk gayi"
-DEFAULT_SPEED_KMH = 20.0       # rider ki speed na ho to
-MIN_MOVING_MPS = 1.5           # is se kam speed par default speed lete hain (ruka hua rider)
+STALE_SECONDS = 120            # like the web: a location older than 2 minutes = "location stopped"
+DEFAULT_SPEED_KMH = 20.0       # used when the rider has no speed
+MIN_MOVING_MPS = 1.5           # below this speed the default speed is used (a stopped rider)
 CHAT_PAGE = 50
 CHAT_MAX_LEN = 2000
 CHAT_RATE_PER_MIN = 10
@@ -64,7 +64,7 @@ def api_order_track(request, profile, pk):
     live = (order.status in ACTIVE_STATUSES and di is not None and di.status in ('picked_up', 'in_transit')
             and getattr(di, 'rider', None) is not None)
     if not live:
-        # delivered / cancel / rider abhi raste mein nahi: koi location nahi (app map hata deti hai)
+        # delivered / cancelled / rider not on the way yet: no location (the app hides the map)
         return _ok({'active': False, 'status': order.status, 'rider': None, 'pos': None, 'store': None,
                     'dest': None, 'eta_min': None, 'distance_km': None, 'stale': False, 'age_sec': None})
 
@@ -109,7 +109,7 @@ def api_order_track(request, profile, pk):
 # ---------------------------------------------------------------- chat helpers
 
 def _conversation(customer, order, create=False):
-    """Is order ki sab se nayi conversation (band bhi). create=True: active na ho to nayi banao."""
+    """The newest conversation of this order (even a closed one). create=True: create a new one if none is active."""
     subject = chat_subject(order)
     conv = (ChatConversation.objects.filter(customer=customer, subject=subject).order_by('-id').first())
     if create and (conv is None or conv.status != 'active'):
@@ -155,7 +155,7 @@ def api_order_chat(request, profile, pk):
         has_more = len(rows) > CHAT_PAGE
         rows = rows[:CHAT_PAGE]
 
-    # support / bot ke jo paigham ab dikha diye: parhe hue
+    # support / bot messages that were just shown: mark as read
     unread_ids = [m.pk for m in rows if m.sender_type in ('admin', 'system') and not m.is_read]
     if unread_ids:
         ChatMessage.objects.filter(pk__in=unread_ids).update(is_read=True, read_at=now())
@@ -190,7 +190,7 @@ def _notify_admins(conv, order, customer, text):
 
 
 def _auto_reply(conv, profile, text):
-    """Web jaisa: koi admin online na ho to AI jawab (ya offline paigham). Kabhi bhi paigham ko nahi rokta."""
+    """Like the web: if no admin is online, an AI reply (or an offline message). Never blocks the message."""
     try:
         if AdminPresence.is_any_admin_live(seconds=60):
             return
@@ -204,8 +204,8 @@ def _auto_reply(conv, profile, text):
     except Exception:
         logger.exception('Chat: AI reply error')
     if not reply:
-        reply = ('Shukriya! Aap ka paigham mil gaya. Hamari team abhi offline hai, aam taur par 1 ghante mein '
-                 'jawab milta hai.')
+        reply = ('Thank you! We have received your message. Our team is offline right now; we usually reply '
+                 'within 1 hour.')
     try:
         ChatMessage.objects.create(conversation=conv, sender_type='system', message=reply)
         ChatConversation.objects.filter(pk=conv.pk).update(
@@ -222,11 +222,11 @@ def api_order_chat_send(request, profile, pk):
         return _not_found()
     text = _s(_data(request), 'message', CHAT_MAX_LEN + 1)
     if not text:
-        return _err('Paigham khali hai.', 400, code='empty')
+        return _err('The message is empty.', 400, code='empty')
     if len(text) > CHAT_MAX_LEN:
-        return _err(f'Paigham bohat lamba hai (zyada se zyada {CHAT_MAX_LEN} harf).', 400, code='too_long')
+        return _err(f'The message is too long (maximum {CHAT_MAX_LEN} characters).', 400, code='too_long')
     if _rate_hit(f'customer_chat_rl:{profile.pk}', CHAT_RATE_PER_MIN, 60):
-        return _err('Bohat zyada paigham. Ek minute ruk kar dobara bhejein.', 429, code='rate_limited')
+        return _err('Too many messages. Please wait a minute and try again.', 429, code='rate_limited')
 
     customer = profile.customer
     with transaction.atomic():

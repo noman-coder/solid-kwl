@@ -1,8 +1,8 @@
-"""Coupon engine (validation + discount hisaab + redeem).
+"""Coupon engine (validation + discount calculation + redeem).
 
-Views aur order-placement dono yahi use karte hain, taake rules ek hi jagah rahen.
-Koi purani table nahi chhedi: discount SaleOrder.discount_value mein jata hai (jo pehle se
-total_after_discount / invoice mein ghoomta hai), free delivery SaleOrder.delivery_fee = 0.
+Views and order placement both use this, so the rules live in one place.
+No existing table is touched: the discount goes into SaleOrder.discount_value (already used by
+total_after_discount / invoice), free delivery sets SaleOrder.delivery_fee = 0.
 """
 import logging
 from dataclasses import dataclass, field
@@ -26,9 +26,9 @@ class CouponResult:
     ok: bool = False
     message: str = ''
     coupon: Coupon = None
-    discount: Decimal = ZERO          # items par discount
+    discount: Decimal = ZERO          # discount on items
     free_delivery: bool = False
-    delivery_waived: Decimal = ZERO   # delivery ki jo raqam maaf hui
+    delivery_waived: Decimal = ZERO   # delivery amount that was waived
     extra: dict = field(default_factory=dict)
 
     @property
@@ -52,61 +52,61 @@ def _is_first_order(customer):
 
 
 def evaluate(code, customer, cart, subtotal, delivery_charges=ZERO):
-    """Code ko is customer + cart par parkho. CouponResult lautata hai (ok=False ho to message mein wajah)."""
+    """Check a code against this customer + cart. Returns CouponResult (if ok=False, message has the reason)."""
     code = normalize_code(code)
     if not code:
-        return CouponResult(message='Coupon code likhein')
+        return CouponResult(message='Enter a coupon code')
 
     coupon = Coupon.objects.filter(code=code).select_related('vendor').first()
     if not coupon:
-        return CouponResult(message='Yeh coupon code sahi nahi hai')
+        return CouponResult(message='This coupon code is not valid')
 
     subtotal = Decimal(subtotal or 0)
     delivery_charges = Decimal(delivery_charges or 0)
     now = timezone.now()
 
     if not coupon.is_active:
-        return CouponResult(message='Yeh coupon abhi band hai')
+        return CouponResult(message='This coupon is currently inactive')
     if coupon.valid_from and now < coupon.valid_from:
-        return CouponResult(message='Yeh coupon abhi shuru nahi hua')
+        return CouponResult(message='This coupon has not started yet')
     if coupon.valid_until and now > coupon.valid_until:
-        return CouponResult(message='Yeh coupon expire ho chuka hai')
+        return CouponResult(message='This coupon has expired')
 
-    # Store ka mel: vendor coupon sirf usi store ke cart par
+    # Store match: a vendor coupon works only on that store's cart
     if coupon.vendor_id:
         store_id = store_orders.cart_store_id(cart)
         if store_id != coupon.vendor_id:
             name = store_orders.store_name(coupon.vendor_id)
-            return CouponResult(message=f'Yeh coupon sirf {name} ke order par chalta hai')
+            return CouponResult(message=f'This coupon only works on {name} orders')
 
     if subtotal < coupon.min_order:
-        return CouponResult(message=f'Is coupon ke liye kam az kam Rs. {coupon.min_order:,.0f} ka order chahiye')
+        return CouponResult(message=f'This coupon needs a minimum order of Rs. {coupon.min_order:,.0f}')
 
     if coupon.usage_limit is not None and _live_count(coupon) >= coupon.usage_limit:
-        return CouponResult(message='Yeh coupon poora istemal ho chuka hai')
+        return CouponResult(message='This coupon has been fully used')
 
     if customer is not None:
         if coupon.per_customer_limit and _live_count(coupon, customer) >= coupon.per_customer_limit:
-            return CouponResult(message='Aap yeh coupon pehle hi istemal kar chuke hain')
+            return CouponResult(message='You have already used this coupon')
         if coupon.first_order_only and not _is_first_order(customer):
-            return CouponResult(message='Yeh coupon sirf pehle order ke liye hai')
+            return CouponResult(message='This coupon is for first orders only')
 
     if coupon.discount_type == Coupon.TYPE_FREE_DELIVERY:
         if delivery_charges <= 0:
-            return CouponResult(message='Is order par delivery pehle se free hai')
+            return CouponResult(message='Delivery is already free on this order')
         return CouponResult(ok=True, coupon=coupon, free_delivery=True, delivery_waived=delivery_charges,
-                            message='Free delivery lag gayi')
+                            message='Free delivery applied')
 
     discount = coupon.compute_discount(subtotal)
     if discount <= 0:
-        return CouponResult(message='Is order par yeh coupon lagne layak nahi')
+        return CouponResult(message="This coupon can't be applied to this order")
     return CouponResult(ok=True, coupon=coupon, discount=discount,
-                        message=f'Coupon lag gaya: Rs. {discount:,.0f} ki bachat')
+                        message=f'Coupon applied: you save Rs. {discount:,.0f}')
 
 
 def evaluate_session(request, customer, cart, subtotal, delivery_charges=ZERO):
-    """Session mein rakha coupon dobara parkho (cart badal gayi ho to ghalat discount na lage).
-    Naakaam ho to coupon session se hata deta hai. Session mein coupon na ho to None."""
+    """Re-check the coupon kept in the session (so a changed cart gets no wrong discount).
+    If it fails, the coupon is removed from the session. None if the session has no coupon."""
     code = request.session.get(SESSION_KEY)
     if not code:
         return None
@@ -128,8 +128,8 @@ def clear_session(request):
 
 
 def redeem(result, order, customer):
-    """Order ban jaane ke baad coupon ka istemal likho. Lock ke saath limit dobara check hoti hai.
-    Kamyab ho to True; warna (bohat nadir race) False - tab caller discount wapis le leta hai."""
+    """Record coupon use after the order is created. The limit is re-checked under a lock.
+    True on success; otherwise (very rare race) False, and the caller takes the discount back."""
     coupon = result.coupon
     try:
         with transaction.atomic():
@@ -144,15 +144,15 @@ def redeem(result, order, customer):
                 funded_by=locked.funded_by,
             )
         return True
-    except Exception as exc:  # pragma: no cover - order ko kabhi na rokein
+    except Exception as exc:  # pragma: no cover - never block the order
         logger.error('Coupon redeem failed for order %s: %s', getattr(order, 'order_no', '?'), exc)
         return False
 
 
 def apply_to_new_order(result, order, customer, original_delivery_fee):
-    """Order ban chuka (discount_value/delivery_fee pehle hi lagi hui). Redeem karo;
-    na ho paye to discount hata kar order ko bagair coupon ke theek-thaak rakho.
-    Lautata hai: (applied: bool, discount, delivery_fee)"""
+    """The order already exists (discount_value/delivery_fee already applied). Redeem;
+    if that fails, remove the discount and keep the order valid without the coupon.
+    Returns: (applied: bool, discount, delivery_fee)"""
     if not result or not result.ok:
         return False, ZERO, original_delivery_fee
     if redeem(result, order, customer):
@@ -167,7 +167,7 @@ def apply_to_new_order(result, order, customer, original_delivery_fee):
 
 
 def available_for_customer(customer, store_id=None):
-    """Customer ko dikhane ke liye abhi chalne wale coupons (shop wale + optional ek store ke)."""
+    """Currently usable coupons to show the customer (shop ones + optionally one store's)."""
     now = timezone.now()
     qs = Coupon.objects.filter(is_active=True).filter(
         Q(valid_from__isnull=True) | Q(valid_from__lte=now)
@@ -188,8 +188,8 @@ def available_for_customer(customer, store_id=None):
 
 
 def checkout_summary(request, customer, cart, data):
-    """Checkout / cart page ke liye: coupon ka asar aur net total.
-    `data` = calculate_cart_data ka natija. Coupon naakaam ho gaya ho to 'error' mein wajah (aur session saaf)."""
+    """For checkout / cart page: coupon effect and net total.
+    `data` = result of calculate_cart_data. If the coupon failed, 'error' has the reason (and the session is cleared)."""
     res = evaluate_session(request, customer, cart, data['subtotal'], data['delivery_charges'])
     ok = bool(res and res.ok)
     saving = res.total_saving if ok else ZERO

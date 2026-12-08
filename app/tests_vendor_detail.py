@@ -119,7 +119,7 @@ class DetailTests(DetailBase):
         o.save()
         j = self.detail(o).json()['order']
         self.assertEqual([s['key'] for s in j['steps']], ['new', 'rejected'])
-        self.assertEqual(j['reject_reason'], 'Item abhi stock mein nahi')
+        self.assertEqual(j['reject_reason'], 'Item is out of stock')
         self.assertFalse(j['can_track'])
         self.assertFalse(j['can_assign_rider'])
 

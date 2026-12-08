@@ -9,9 +9,9 @@ import '../theme.dart';
 import 'net_image.dart';
 import 'section_header.dart';
 
-/// Home par 'Pasandida stores' ki patti (Phase C12). Sirf login customer ko, aur sirf jab koi pasandida store ho.
-/// Khud load hoti hai; kuch bhi fail ho to chupchap gayab (Home ko kabhi kharab nahi karti).
-/// `refreshToken` badalne (Home ka pull-to-refresh) ya pasandida stores badalne par dobara load hoti hai.
+/// 'Favorite stores' strip on Home (Phase C12). Only for logged-in customers, and only when they have a favorite store.
+/// Loads itself; if anything fails it silently disappears (it never breaks Home).
+/// Reloads when `refreshToken` changes (Home pull-to-refresh) or when the favorite stores change.
 class FavoriteStoresStrip extends StatefulWidget {
   final int refreshToken;
   const FavoriteStoresStrip({super.key, required this.refreshToken});
@@ -63,7 +63,7 @@ class _FavoriteStoresStripState extends State<FavoriteStoresStrip> {
       if (!mounted || seq != _seq) return;
       setState(() => _stores = r.stores);
     } catch (_) {
-      // purani patti rehne do (ya khali): Home par koi error nahi dikhana
+      // keep the old strip (or empty): do not show any error on Home
     }
   }
 
@@ -76,8 +76,8 @@ class _FavoriteStoresStripState extends State<FavoriteStoresStrip> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
-          title: 'Pasandida stores',
-          action: 'Sab dekhein',
+          title: 'Favorite stores',
+          action: 'See all',
           onAction: () => Navigator.of(context)
               .push<void>(MaterialPageRoute<void>(builder: (_) => const FavoritesScreen(initialTab: 1))),
         ),
@@ -122,7 +122,7 @@ class _StripItem extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.2, color: closed ? kMuted : kInk)),
             if (closed)
-              Text('Band', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.red.shade700)),
+              Text('Closed', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.red.shade700)),
           ],
         ),
       ),

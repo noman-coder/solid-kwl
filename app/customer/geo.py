@@ -1,13 +1,13 @@
 """
-Location helpers (store verification + customer nearby stores).
+Location helpers (store verification + nearby stores for customers).
 
-- parse_coords      : POST/JSON se lat/lng/accuracy ko check karke nikalta hai
-- haversine_km      : do points ke beech faasla (km)
+- parse_coords      : validates and extracts lat/lng/accuracy from POST/JSON
+- haversine_km      : distance between two points (km)
 - format_distance   : 850 m / 2.3 km
-- get_customer_location / save_customer_location : session (+ login customer ka profile)
+- get_customer_location / save_customer_location : session (+ logged-in customer's profile)
 
-Privacy: customer ki coordinates kabhi vendor ya doosre customers ko nahi dikhai jatin.
-Store ki coordinates bhi page par nahi chhapti, sirf customer ko "2.3 km" jaisa faasla dikhta hai.
+Privacy: customer coordinates are never shown to vendors or other customers.
+Store coordinates are not printed on pages either; the customer only sees a distance like "2.3 km".
 """
 import json
 import math
@@ -19,24 +19,24 @@ CUSTOMER_LOC_KEY = 'customer_location'     # session: {'lat':..,'lng':..,'ts': i
 
 
 def parse_coords(request):
-    """Returns (lat, lng, accuracy_m_or_None, error_text_or_None). JSON body ya form-POST dono chalte hain."""
+    """Returns (lat, lng, accuracy_m_or_None, error_text_or_None). Works with a JSON body or form POST."""
     data = {}
     if request.content_type and 'json' in request.content_type:
         try:
             data = json.loads(request.body or b'{}')
         except (ValueError, TypeError):
-            return None, None, None, 'Location ka data sahi nahi'
+            return None, None, None, 'Invalid location data'
     else:
         data = request.POST
     try:
         lat = float(data.get('lat'))
         lng = float(data.get('lng'))
     except (TypeError, ValueError):
-        return None, None, None, 'Location ka data sahi nahi'
+        return None, None, None, 'Invalid location data'
     if not (math.isfinite(lat) and math.isfinite(lng)) or not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
-        return None, None, None, 'Location ka data sahi nahi'
+        return None, None, None, 'Invalid location data'
     if lat == 0 and lng == 0:
-        return None, None, None, 'Location ka data sahi nahi'
+        return None, None, None, 'Invalid location data'
     acc = data.get('accuracy')
     try:
         acc = float(acc) if acc not in (None, '') else None
@@ -48,7 +48,7 @@ def parse_coords(request):
 
 
 def max_accuracy_m():
-    """Vendor verification ke liye sab se zyada qabil-e-qabool GPS ghalti (meters). settings.VENDOR_LOCATION_MAX_ACCURACY_M se badlein."""
+    """Largest acceptable GPS error (meters) for vendor verification. Change via settings.VENDOR_LOCATION_MAX_ACCURACY_M."""
     return float(getattr(settings, 'VENDOR_LOCATION_MAX_ACCURACY_M', 500))
 
 
@@ -69,7 +69,7 @@ def format_distance(km):
 
 
 def get_customer_location(request):
-    """(lat, lng) ya None. Pehle session, phir login customer ka saved profile."""
+    """(lat, lng) or None. Session first, then the logged-in customer's saved profile."""
     loc = request.session.get(CUSTOMER_LOC_KEY)
     if isinstance(loc, dict) and loc.get('lat') is not None and loc.get('lng') is not None:
         return float(loc['lat']), float(loc['lng'])
@@ -92,11 +92,11 @@ def save_customer_location(request, lat, lng):
             cp.latitude, cp.longitude, cp.location_updated_at = lat, lng, timezone.now()
             cp.save(update_fields=['latitude', 'longitude', 'location_updated_at'])
     except Exception:
-        pass     # profile save fail ho to bhi session wali location kaam karti rahe
+        pass     # if saving the profile fails, the session location still works
 
 
 def attach_distances(stores, customer_loc):
-    """Har store par .distance_km aur .distance_text lagata hai (sirf verified location wale stores par)."""
+    """Sets .distance_km and .distance_text on each store (only stores with a verified location)."""
     for st in stores:
         st.distance_km = None
         st.distance_text = ''

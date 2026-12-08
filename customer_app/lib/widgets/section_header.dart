@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// Home ke hisse ka sar-nama (+ optional 'Sab dekhein' jaisa button).
+/// Heading of a Home section (+ an optional 'See all' style button).
 class SectionHeader extends StatelessWidget {
   final String title;
   final String? action;

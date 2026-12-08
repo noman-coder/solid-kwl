@@ -14,11 +14,11 @@ import '../widgets/product_grid_card.dart';
 import '../widgets/skeleton.dart';
 import 'product_detail.dart';
 
-/// Offers (Phase C13): chal rahe offers ke products, store wise filter, "X% off" badge, khatam hone ka countdown.
-/// Guest bhi dekh sakta hai. Pull-to-refresh, skeleton, error + retry, scroll par agla page.
-/// Offer khatam ho jaye to list chupke se dobara aati hai (qeemat purani na dikhe).
+/// Offers (Phase C13): products with running offers, per-store filter, "X% off" badge, expiry countdown.
+/// Guests can view it too. Pull-to-refresh, skeleton, error + retry, next page on scroll.
+/// When an offer expires, the list reloads quietly (so old prices are not shown).
 class OffersScreen extends StatefulWidget {
-  /// Kisi ek store ke offers se shuru karna ho to uska id.
+  /// The store id, if it should start with one store's offers.
   final int? storeId;
   const OffersScreen({super.key, this.storeId});
 
@@ -48,7 +48,7 @@ class _OffersScreenState extends State<OffersScreen> {
     super.initState();
     _store = widget.storeId;
     _scroll.addListener(_onScroll);
-    // Har 30 second countdown ka text taza; offer khatam ho gaya ho to list dobara.
+    // Refresh the countdown text every 30 seconds; reload the list if an offer has expired.
     _tick = Timer.periodic(const Duration(seconds: 30), (_) => _onTick());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _load();
@@ -96,7 +96,7 @@ class _OffersScreenState extends State<OffersScreen> {
     } on ApiException catch (e) {
       err = e;
     } catch (_) {
-      err = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+      err = ApiException('Something went wrong. Please try again.', 0);
     }
     if (!mounted || seq != _seq) return;
     setState(() {
@@ -154,7 +154,7 @@ class _OffersScreenState extends State<OffersScreen> {
   String? _endsText(OfferItem o) {
     final l = o.left;
     if (l == null) return null;
-    if (l.inDays >= 3) return null; // door ka offer: countdown se shor nahi
+    if (l.inDays >= 3) return null; // offer far away: no countdown noise
     return timeLeftText(l);
   }
 
@@ -181,7 +181,7 @@ class _OffersScreenState extends State<OffersScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
-              label: const Text('Sab stores'),
+              label: const Text('All stores'),
               selected: _store == null,
               onSelected: (_) => _pickStore(null),
               selectedColor: kOrangeSoft,
@@ -229,9 +229,9 @@ class _OffersScreenState extends State<OffersScreen> {
       final e = _error!;
       return EmptyState(
         icon: e.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: 'Offers nahi aa sake',
+        title: 'Could not load offers',
         message: e.message,
-        action: FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+        action: FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     }
     if (_items.isEmpty) {
@@ -245,21 +245,21 @@ class _OffersScreenState extends State<OffersScreen> {
               height: 420,
               child: EmptyState(
               icon: Icons.local_offer_outlined,
-              title: _store == null ? 'Abhi koi offer nahi' : 'Is store par abhi koi offer nahi',
+              title: _store == null ? 'No offers right now' : 'No offers from this store right now',
               message: _store == null
                   ? (Api.area.isNotEmpty
-                      ? '${Api.area} mein abhi koi offer nahi chal raha. Baad mein dobara dekhein.'
-                      : 'Naye offers aate hi yahan nazar aayenge.')
-                  : 'Doosre stores ke offers dekhein.',
+                      ? 'There are no offers in ${Api.area} right now. Please check again later.'
+                      : 'New offers will show up here as soon as they arrive.')
+                  : 'See offers from other stores.',
               action: _store == null
                   ? FilledButton(
                       onPressed: () {
                         Navigator.of(context).popUntil((r) => r.isFirst);
                         state.openStores();
                       },
-                      child: const Text('Stores dekhein'),
+                      child: const Text('Browse stores'),
                     )
-                  : OutlinedButton(onPressed: () => _pickStore(null), child: const Text('Sab stores')),
+                  : OutlinedButton(onPressed: () => _pickStore(null), child: const Text('All stores')),
             ),
             ),
           ),
@@ -274,7 +274,7 @@ class _OffersScreenState extends State<OffersScreen> {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Text('$_total offers chal rahe hain',
+            child: Text('Active offers: $_total',
                 style: const TextStyle(color: kMuted, fontSize: 12.5, fontWeight: FontWeight.w600)),
           ),
         ),
@@ -321,7 +321,7 @@ class _OffersScreenState extends State<OffersScreen> {
           child: TextButton.icon(
             onPressed: _loadMore,
             icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Aur offers nahi aa sake - dobara'),
+            label: const Text('Could not load more offers - retry'),
           ),
         ),
       );

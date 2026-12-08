@@ -1,6 +1,6 @@
 import '../utils.dart';
 
-/// Server ke `customer` object (api/customer/me/, login, register) ka app wala roop.
+/// The app's version of the server's `customer` object (api/customer/me/, login, register).
 class Customer {
   final int id;
   final String code;
@@ -10,7 +10,7 @@ class Customer {
   final bool phoneVerified;
   final bool emailVerified;
 
-  /// Bharosay-mand customer: order par OTP nahi maangta (server rule).
+  /// Trusted customer: no OTP is requested on orders (server rule).
   final bool trusted;
   final String language;
   final String photo;
@@ -18,7 +18,7 @@ class Customer {
   final String address;
   final String memberSince;
 
-  /// Phone mein save karne ke liye asli JSON.
+  /// The original JSON, for saving on the phone.
   final Map<String, dynamic> raw;
 
   const Customer({
@@ -55,13 +55,13 @@ class Customer {
         raw: j,
       );
 
-  /// Pehla naam ("Ali Raza" -> "Ali"); naam khali ho to "Dost".
+  /// First name ("Ali Raza" -> "Ali"); "Friend" if the name is empty.
   String get firstName {
     final parts = name.trim().split(RegExp(r'\s+'));
-    return parts.isEmpty || parts.first.isEmpty ? 'Dost' : parts.first;
+    return parts.isEmpty || parts.first.isEmpty ? 'Friend' : parts.first;
   }
 
-  /// Avatar ka pehla harf.
+  /// First letter for the avatar.
   String get initial {
     final t = name.trim();
     if (t.isEmpty) return '?';
@@ -69,7 +69,7 @@ class Customer {
   }
 }
 
-/// `api/customer/me/` ka poora jawab.
+/// The full response of `api/customer/me/`.
 class MeResult {
   final Customer customer;
   final bool orderOtpRequired;
@@ -77,16 +77,16 @@ class MeResult {
   const MeResult(this.customer, this.orderOtpRequired, this.orderVerified);
 }
 
-/// Login / register ka natija: customer + server ka khush-aamdeed message (ho to).
+/// Result of login / register: customer + the server's welcome message (if any).
 class AuthResult {
   final Customer customer;
   final String message;
   const AuthResult(this.customer, this.message);
 }
 
-/// `api/customer/otp/send/` ka jawab.
+/// Response of `api/customer/otp/send/`.
 class OtpSendResult {
-  /// true = customer bharosay-mand hai, OTP ki zaroorat nahi.
+  /// true = the customer is trusted, no OTP is needed.
   final bool skip;
   final String email;
   final String message;

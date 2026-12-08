@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../models/favorites.dart';
 import 'api.dart';
 
-/// Dil dabane ka nateeja (`FavoritesController.setProduct / setStore`).
+/// Result of tapping the heart (`FavoritesController.setProduct / setStore`).
 class FavoriteOutcome {
   final bool ok;
   final bool saved;
@@ -14,10 +14,10 @@ class FavoriteOutcome {
   const FavoriteOutcome({required this.ok, required this.saved, this.message = ''});
 }
 
-/// Pasandida products aur stores ki ids (dil bharne ke liye). Sirf login customer ke liye; guest ke liye khali.
-/// - Dil dabate hi foran badalta hai (optimistic); server ghalti de to wapas purani halat + paigham.
-/// - Server ko hamesha seedha `saved: true/false` jata hai (toggle nahi), is liye dobara bhejna ulta asar nahi karta.
-/// - Ek id par kaam chal raha ho to dusra tap ignore (double tap safe).
+/// IDs of favorite products and stores (to fill the heart icons). Only for logged-in customers; empty for guests.
+/// - The heart changes immediately when tapped (optimistic); if the server returns an error, it goes back to the old state + a message.
+/// - The server always receives `saved: true/false` directly (not a toggle), so resending does not reverse the effect.
+/// - If an action is already running for an id, a second tap is ignored (double-tap safe).
 class FavoritesController extends ChangeNotifier {
   final Set<int> _products = <int>{};
   final Set<int> _stores = <int>{};
@@ -26,13 +26,13 @@ class FavoritesController extends ChangeNotifier {
   int _seq = 0;
   bool _disposed = false;
 
-  /// Koi refresh dil dabne ki wajah se radd hua (purana jawab ghalat dikha sakta tha): dil ka kaam khatam hote hi dobara.
+  /// A refresh was cancelled because of a heart tap (the old response could have shown wrong data): it runs again as soon as the heart action finishes.
   bool _dropped = false;
 
   bool isProduct(int id) => _products.contains(id);
   bool isStore(int id) => _stores.contains(id);
 
-  /// Pasandida stores ki ids ka nishan (Home ki patti ko dobara load karne ke liye).
+  /// A key built from the favorite store IDs (to reload the Home strip).
   String get storesKey {
     final ids = _stores.toList()..sort();
     return ids.join(',');
@@ -51,8 +51,8 @@ class FavoritesController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// Server se ids (login ho to). Net na ho to jo phone mein hai wahi rehta hai. Jin ids par abhi dil ka kaam
-  /// chal raha hai un ki apni halat bani rehti hai.
+  /// IDs from the server (if logged in). Without internet, what is on the phone stays. IDs with a heart action in progress
+  /// keep their own state.
   Future<void> refresh() async {
     if (Api.token == null) return;
     final seq = ++_seq;
@@ -67,7 +67,7 @@ class FavoritesController extends ChangeNotifier {
       _merge(_stores, r[1], _busyStores);
       _notify();
     } catch (_) {
-      // net / server masla: purani halat rehne do
+      // internet / server problem: keep the old state
     }
   }
 
@@ -90,7 +90,7 @@ class FavoritesController extends ChangeNotifier {
     }
   }
 
-  /// Logout / session khatam: sab saaf.
+  /// Logout / session ended: clear everything.
   void reset() {
     _seq++;
     _products.clear();
@@ -100,7 +100,7 @@ class FavoritesController extends ChangeNotifier {
     _notify();
   }
 
-  /// Store ka server wala `is_favorite` (Store page se) - ids abhi load na hui hon ya purani hon to theek kar do.
+  /// The store's `is_favorite` from the server (from the Store page) - fixes the IDs if they are not loaded yet or are stale.
   void seedStore(int id, bool saved) {
     if (_busyStores.contains(id) || _stores.contains(id) == saved) return;
     _put(_stores, id, saved);
@@ -131,10 +131,10 @@ class FavoritesController extends ChangeNotifier {
     required Future<FavoriteToggleResult> Function(int, bool) call,
   }) async {
     if (busy.contains(id)) {
-      return FavoriteOutcome(ok: false, saved: local.contains(id), message: 'Thori dair ruk kar dobara dabayein.');
+      return FavoriteOutcome(ok: false, saved: local.contains(id), message: 'Please wait a moment and tap again.');
     }
     final before = local.contains(id);
-    _seq++; // chalti hui refresh ka purana jawab is badlav ko na mitaye
+    _seq++; // so that the old response of a running refresh does not overwrite this change
     busy.add(id);
     _put(local, id, saved);
     _notify();
@@ -147,7 +147,7 @@ class FavoritesController extends ChangeNotifier {
       return FavoriteOutcome(ok: false, saved: before, message: e.message);
     } catch (_) {
       _put(local, id, before);
-      return FavoriteOutcome(ok: false, saved: before, message: 'Kuch masla aa gaya. Dobara koshish karein.');
+      return FavoriteOutcome(ok: false, saved: before, message: 'Something went wrong. Please try again.');
     } finally {
       busy.remove(id);
       _notify();

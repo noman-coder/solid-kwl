@@ -6,8 +6,8 @@ import '../utils.dart';
 import 'fav_heart.dart';
 import 'net_image.dart';
 
-/// Store detail ki list ka product (tasveer, naam, unit, qeemat, offer badge, "Add" button).
-/// Band store / khatam stock par "Add" ki jagah saaf nishan (button band) - customer us par order nahi kar sakta.
+/// Product in the store detail list (image, name, unit, price, offer badge, "Add" button).
+/// For a closed store / sold-out item, a clear mark replaces "Add" (button disabled) - the customer cannot order it.
 class StoreProductTile extends StatelessWidget {
   final StoreProduct product;
   final VoidCallback? onTap;
@@ -19,7 +19,7 @@ class StoreProductTile extends StatelessWidget {
     final sp = product;
     final p = sp.card;
     final unavailable = !sp.canAdd;
-    final note = !p.storeOpen ? 'Store band hai' : (!p.inStock ? 'Abhi available nahi' : '');
+    final note = !p.storeOpen ? 'Store is closed' : (!p.inStock ? 'Not available right now' : '');
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -99,7 +99,7 @@ class StoreProductTile extends StatelessWidget {
                         else
                           IconButton.filled(
                             onPressed: onAdd,
-                            tooltip: 'Cart mein dalein',
+                            tooltip: 'Add to cart',
                             style: IconButton.styleFrom(
                               backgroundColor: kOrange,
                               foregroundColor: Colors.white,

@@ -1,7 +1,7 @@
 import '../utils.dart';
 import 'home.dart';
 
-/// Server ke `api/customer/stores/` aur `stores/{id}/` jawab ke hisse (Phase C5). Sab fields safe parse hote hain.
+/// Parts of the server's `api/customer/stores/` and `stores/{id}/` responses (Phase C5). All fields are parsed safely.
 
 class SortOption {
   final String key;
@@ -19,10 +19,10 @@ class CategoryRef {
   factory CategoryRef.fromJson(Map<String, dynamic> j) => CategoryRef(id: toI(j['id']), name: s(j['name']));
 }
 
-/// Stores list ke filters (app jo bhejti hai wahi server wapas batata hai).
+/// Stores list filters (the server echoes back what the app sends).
 class StoreQuery {
   final String q;
-  final String sort; // '' = server ka default
+  final String sort; // '' = server default
   final bool open;
   final bool free;
   final bool top;
@@ -41,7 +41,7 @@ class StoreQuery {
     this.category,
   });
 
-  /// Koi filter / search laga hai? (khali list par 'filters hatayein' dikhane ke liye; sort filter nahi hai)
+  /// Is any filter / search applied? (used to show 'Clear filters' on an empty list; sort is not a filter)
   bool get hasFilters => q.isNotEmpty || open || free || top || isNew || type != null || category != null;
 
   StoreQuery copyWith({
@@ -67,7 +67,7 @@ class StoreQuery {
         category: clearCategory ? null : (category ?? this.category),
       );
 
-  /// Home ke banner / store type se aaye hue params (q, free, open, sort, category, type) se.
+  /// Built from params (q, free, open, sort, category, type) coming from a Home banner / store type.
   factory StoreQuery.fromParams(Map<String, String> p) => StoreQuery(
         q: p['q'] ?? '',
         sort: p['sort'] ?? '',
@@ -133,9 +133,9 @@ class StoreListData {
       );
 }
 
-/// Store detail ke upar ki info (cover, timing, fee, rating, coupons...).
+/// Info at the top of store details (cover, timing, fee, rating, coupons...).
 class StoreInfo {
-  final StoreCard card; // naam, logo, cover, status, rating, fee, time... (list wale card jaisa)
+  final StoreCard card; // name, logo, cover, status, rating, fee, time... (same as the list card)
   final String description;
   final String hoursText;
   final bool servesArea;
@@ -183,7 +183,7 @@ class RatingBarItem {
       RatingBarItem(stars: toI(j['stars']), count: toI(j['count']), pct: toI(j['pct']));
 }
 
-/// Store ke menu ka ek tab (category) - id 0 = bina category wale.
+/// One tab (category) of the store menu - id 0 = items without a category.
 class StoreMenuItem {
   final int id;
   final String name;
@@ -194,7 +194,7 @@ class StoreMenuItem {
       StoreMenuItem(id: toI(j['id']), name: s(j['name']), count: toI(j['count']));
 }
 
-/// Store ke andar ka product (Home ke ProductCard par category / description / stock / 'add' ho sakta hai ya nahi).
+/// A product inside a store (the Home ProductCard plus category / description / stock / whether it can be added).
 class StoreProduct {
   final ProductCard card;
   final int categoryId;

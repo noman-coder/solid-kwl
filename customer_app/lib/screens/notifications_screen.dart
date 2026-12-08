@@ -15,8 +15,8 @@ import 'offers_screen.dart';
 import 'order_detail.dart';
 import 'settings_screen.dart';
 
-/// Notifications inbox (Phase C16): push ki history. Nayi pehle, na-parhi par nuqta, tap par related order / offers khulta hai.
-/// Pull-to-refresh, skeleton, error + retry, khali halat, scroll par agla page. Guest ko login ka prompt.
+/// Notifications inbox (Phase C16): push history. Newest first, a dot on unread ones, tapping opens the related order / offers.
+/// Pull-to-refresh, skeleton, error + retry, empty state, next page on scroll. Guests get a login prompt.
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -53,7 +53,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       _seenVersion = st.notificationsVersion;
     } else if (st.notificationsVersion != _seenVersion) {
       _seenVersion = st.notificationsVersion;
-      if (st.loggedIn) _load(silent: true); // nayi push aayi: list chupke se taza
+      if (st.loggedIn) _load(silent: true); // a new push arrived: refresh the list quietly
     }
   }
 
@@ -68,7 +68,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 360) _loadMore();
   }
 
-  /// `silent`: purani list dikhti rahe (pull-to-refresh / nayi push), skeleton nahi.
+  /// `silent`: keep showing the old list (pull-to-refresh / new push), no skeleton.
   Future<void> _load({bool silent = false}) async {
     final seq = ++_seq;
     if (!silent && _items.isEmpty) setState(() => _loading = true);
@@ -79,7 +79,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     } on ApiException catch (e) {
       err = e;
     } catch (_) {
-      err = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+      err = ApiException('Something went wrong. Please try again.', 0);
     }
     if (!mounted || seq != _seq) return;
     if (fresh != null) AppScope.read(context).setUnread(fresh.unreadCount);
@@ -92,11 +92,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         _error = null;
         _moreFailed = false;
       } else if (_items.isEmpty) {
-        _error = err; // list pehle se hai to purani rehne do (chupke se taza karna fail hua)
+        _error = err; // if a list already exists keep the old one (the quiet refresh failed)
       } else if (!silent) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(err?.message ?? 'Taza nahi ho saka.')));
+          ..showSnackBar(SnackBar(content: Text(err?.message ?? 'Could not refresh.')));
       }
     });
   }
@@ -141,7 +141,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       unawaited(st.refreshUnread());
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : 'Nishan nahi lag saka.')));
+        ..showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : 'Could not mark as read.')));
     }
   }
 
@@ -150,7 +150,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (!n.isRead) {
       setState(() => _items = _items.map((e) => e.id == n.id ? e.asRead() : e).toList());
       st.setUnread(st.unreadNotifications - 1);
-      unawaited(Api.markNotificationsRead([n.id]).then(st.setUnread).catchError((_) {})); // fail ho to agli dafa theek
+      unawaited(Api.markNotificationsRead([n.id]).then(st.setUnread).catchError((_) {})); // if it fails, it will be fine next time
     }
     if (!mounted) return;
     final nav = Navigator.of(context);
@@ -170,12 +170,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         appBar: AppBar(title: const Text('Notifications')),
         body: EmptyState(
           icon: Icons.notifications_none_rounded,
-          title: 'Login karein',
-          message: 'Apni notifications dekhne ke liye account mein login karein.',
+          title: 'Log in',
+          message: 'Log in to your account to see your notifications.',
           action: FilledButton(
             onPressed: () => Navigator.of(context)
                 .push<bool>(MaterialPageRoute<bool>(builder: (_) => const LoginScreen())),
-            child: const Text('Login'),
+            child: const Text('Log in'),
           ),
         ),
       );
@@ -186,7 +186,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         actions: [
           if (state.unreadNotifications > 0 && _items.isNotEmpty)
             IconButton(
-              tooltip: 'Sab parhi hui',
+              tooltip: 'Mark all as read',
               onPressed: _markAll,
               icon: const Icon(Icons.done_all_rounded),
             ),
@@ -213,20 +213,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (_error != null && _items.isEmpty) {
       return EmptyState(
         icon: _error!.isNetwork ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
-        title: _error!.isNetwork ? 'Internet nahi' : 'Notifications nahi khul sakin',
+        title: _error!.isNetwork ? 'No internet connection' : 'Could not load notifications',
         message: _error!.message,
         action: FilledButton.icon(
           onPressed: () => _load(),
           icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Dobara koshish'),
+          label: const Text('Try again'),
         ),
       );
     }
     if (_items.isEmpty) {
       return const EmptyState(
         icon: Icons.notifications_none_rounded,
-        title: 'Abhi koi notification nahi',
-        message: 'Order ka status badalne ya naye offer par yahan khabar aayegi.',
+        title: 'No notifications yet',
+        message: 'You will be notified here when an order status changes or a new offer arrives.',
       );
     }
     return ListView.separated(
@@ -248,7 +248,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         child: TextButton.icon(
           onPressed: _loadMore,
           icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Aur nahi aaye - dobara koshish'),
+          label: const Text('Could not load more - try again'),
         ),
       );
     }
@@ -259,7 +259,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 }
 
-/// Notification ki qism ke hisab se icon + rang.
+/// Icon + color by notification type.
 ({IconData icon, Color color}) _look(String kind) {
   switch (kind) {
     case 'order_accepted':

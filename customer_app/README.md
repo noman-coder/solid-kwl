@@ -1,45 +1,46 @@
 # Customer App (Khanewal Connect - Android)
 
-Grahak (customer) ke liye app. Vendor app (`vendor_app/`) aur rider app ke dhanche par; backend JSON API `api/customer/...`
-(`app/customer/views_customer_api.py`). Phase wise ban rahi hai (plan: `docs/Customer_App_Master_Plan.pdf`).
+The app for customers. Built on the same structure as the Vendor app (`vendor_app/`) and the rider app; backend JSON API `api/customer/...`
+(`app/customer/views_customer_api.py`). Built phase by phase (plan: `docs/Customer_App_Master_Plan.pdf`).
 
-**Abhi: Phase C16 (Notification inbox, support, settings)** - Har tab ke app bar mein bell (nayi ki ginti ka badge) -> Notifications inbox
-(har push ki history, tap par order / offers khulta hai, "sab parhi hui"). Settings mein Order updates / Offers ke alert on-off (Order updates band ho to push
-nahi jati magar inbox mein entry rehti hai), Madad mein WhatsApp / call / email aur FAQ (guest bhi; Order Detail se us order ka WhatsApp message).
-Migration **0069** (2 nayi tables). Backend: `app/customer/views_customer_notifications.py` - `docs/CUSTOMER_PHASE16.md`.
+**Now: Phase C16 (Notification inbox, support, settings)** - A bell in every tab's app bar (badge with the unread count) -> Notifications inbox
+(history of every push, tapping opens the order / offers, "mark all read"). Settings has on/off for Order updates / Offers alerts (with Order updates off no push
+is sent, but the inbox entry stays). Help has WhatsApp / call / email and an FAQ (guests too; from Order Detail, a WhatsApp message about that order).
+Migration **0069** (2 new tables). Backend: `app/customer/views_customer_notifications.py` - `docs/CUSTOMER_PHASE16.md`.
 
-**C15 (Profile, addresses, account)** - Profile badlein (naam, email, gender, dob), Mere pate (add / edit / delete / default, checkout mein foran nazar),
-Password badlein (doosre phones logout, yeh phone login) aur Account hatayein (web jaisa; chalte order par mana). Koi migration nahi. Backend:
+**C15 (Profile, addresses, account)** - Edit profile (name, email, gender, dob), My addresses (add / edit / delete / default, shown in checkout at once),
+Change password (other phones are logged out, this one stays) and Delete account (like the web; refused while an order is active). No migration. Backend:
 `app/customer/views_customer_account.py` - `docs/CUSTOMER_PHASE15.md`.
 
-**C14 (Reviews + ratings)** - delivered order par store aur rider ko sitare + tags + comment (ek dafa), apni rating aur vendor ka jawab dobara dekhna,
-aur Store page se "Sab reviews dekhein" (average, bars, reviews). Koi migration nahi (maujooda OrderReview). Backend: `app/customer/views_customer_reviews.py` -
+**C14 (Reviews + ratings)** - On a delivered order: stars + tags + comment for the store and rider (once), view your rating and the vendor's reply again,
+and "See all reviews" on the Store page (average, bars, reviews). No migration (existing OrderReview). Backend: `app/customer/views_customer_reviews.py` -
 `docs/CUSTOMER_PHASE14.md`.
 
-**C13 (Coupons + offers)** - Account > Mere coupons (Available / Used / Expired tab, shartein, expiry, code copy) aur Account > Offers
-(chal rahe offers, store wise filter, "X% off" badge, countdown). Checkout par "Mere coupons dekhein" se coupon seedha chuno - har coupon par bataya jata hai
-ke is cart par lagta hai ya nahi (aur wajah). Home ke coupons / offers par "Sab dekhein". Koi migration nahi (maujooda Coupon / ProductOffer).
+**C13 (Coupons + offers)** - Account > My coupons (Available / Used / Expired tabs, terms, expiry, copy code) and Account > Offers
+(running offers, filter by store, "X% off" badge, countdown). At checkout, pick a coupon directly from your coupons - each one says
+whether it applies to this cart (and why not). "See all" on Home coupons / offers. No migration (existing Coupon / ProductOffer).
 Backend: `app/customer/views_customer_coupons.py` - `docs/CUSTOMER_PHASE13.md`.
 
-**C12 (Wishlist + favorite stores)** - Har product aur store par dil: pasandida mein daalo / nikalo (foran badalta hai, "Wapas" undo, guest ko login
-ka prompt). Account > Pasandida (Products / Stores tab, seedha cart mein dalna, khatam stock / band store ka badge) aur Home par "Pasandida stores" ki patti.
-Web ke wishlist / favorite stores se sync (wahi tables, migration nahi). Backend: `app/customer/views_customer_favorites.py` - `docs/CUSTOMER_PHASE12.md`.
+**C12 (Wishlist + favorite stores)** - A heart on every product and store: add to / remove from favorites (changes at once, "Undo", guests are asked
+to log in). Account > Favorites (Products / Stores tabs, add straight to cart, out of stock / closed store badge) and a favorite stores strip on Home.
+Synced with the web wishlist / favorite stores (same tables, no migration). Backend: `app/customer/views_customer_favorites.py` - `docs/CUSTOMER_PHASE12.md`.
 
-**C11 (Push notifications, app side)** - Order ka status badalte hi (qubool, tayyar, rider mil gaya, raste mein, deliver, cancel)
-phone par alert aata hai, app band ya screen lock ho tab bhi; tap par seedha wohi Order Detail khulti hai (app band / background / khuli, teeno
-haalat). Do channel: **Order updates** (high) aur **Offers** (alag, phone ki settings se band ho sakta hai). Login par token server ko, refresh par
-dobara, logout / session khatam par hat jata hai. App khuli ho to upar in-app banner aur Orders / Order Detail chupke se taza. Android 13+ ke liye
-ijazat ka saaf screen (login ke baad ek dafa) aur Account > Notification madad (battery help, status, offers). Naya backend kaam nahi (C2 ka server hissa).
+**C11 (Push notifications, app side)** - When an order status changes (accepted, ready, rider assigned, on the way, delivered, cancelled)
+the phone gets an alert, even with the app closed or the screen locked; tapping opens that Order Detail (app closed, in background or open).
+Two channels: **Order updates** (high) and **Offers** (separate, can be turned off in phone settings). The token is sent to the server on login, again on
+refresh, and removed on logout / session end. With the app open there is an in-app banner and Orders / Order Detail refresh quietly. For Android 13+ there is
+a clear permission screen (once after login) and a notification help screen in Account (battery help, status, offers). No new backend work (server part from C2).
 Files: `lib/services/push.dart`, `lib/widgets/in_app_banner.dart`, `lib/screens/notification_permission.dart`, `lib/screens/permissions_help.dart`.
-Pehle: C7 (Cart) - Product / store / search ke "+" ab asli cart mein dalte hain. Cart tab: item card (qty stepper, swipe se
-hatao + "Wapas"), subtotal, delivery fee, minimum order warning, free-delivery bar (jahan web deta hai), "qeemat badal gayi" aur "stock
-khatam / store band" alert, tab par badge. Guest ka cart phone mein rehta hai aur login par server cart mein jud jata hai. Ek waqt mein
-ek store. "Checkout karein" abhi C8 ka intezar karta hai.
-Backend: `app/customer/views_customer_cart.py` (+ nayi table `CustomerCart`, migration 0066) - `docs/CUSTOMER_PHASE7.md`.
-Pehle: C3 (Flutter foundation + APK build) - `docs/CUSTOMER_PHASE3.md`; C4 (Area + Home) - `docs/CUSTOMER_PHASE4.md`;
+
+Earlier: C7 (Cart) - the "+" on product / store / search adds to the real cart. Cart tab: item card (quantity stepper, swipe to
+remove + "Undo"), subtotal, delivery fee, minimum order warning, free-delivery bar (where the web offers it), "price changed" and "out of
+stock / store closed" alerts, badge on the tab. A guest's cart stays on the phone and merges into the server cart on login. One store
+at a time. "Checkout" was still waiting for C8 at that phase.
+Backend: `app/customer/views_customer_cart.py` (+ new table `CustomerCart`, migration 0066) - `docs/CUSTOMER_PHASE7.md`.
+Earlier: C3 (Flutter foundation + APK build) - `docs/CUSTOMER_PHASE3.md`; C4 (Area + Home) - `docs/CUSTOMER_PHASE4.md`;
 C5 (Stores) - `docs/CUSTOMER_PHASE5.md`; C6 (Products: search, detail) - `docs/CUSTOMER_PHASE6.md`.
 
-- App ka naam (placeholder): **Customer App** - `.github/workflows/build_customer_apk.yml` ke `env: APP_NAME` se.
-- Package: `com.khanewal.customer.app` (`env: APP_ID`). Server: `env: API_BASE` (app mein kahin dikhta nahi).
-- Build: GitHub > Actions > **Build Customer APK** > artifact `customer-apk`. Push ke liye secret `GOOGLE_SERVICES_JSON_CUSTOMER`.
-- Static jaanch: `python3 tool/check_app.py`.
+- App name (placeholder): **Customer App** - from `env: APP_NAME` in `.github/workflows/build_customer_apk.yml`.
+- Package: `com.khanewal.customer.app` (`env: APP_ID`). Server: `env: API_BASE` (not shown anywhere in the app).
+- Build: GitHub > Actions > **Build Customer APK** > artifact `customer-apk`. Push needs the secret `GOOGLE_SERVICES_JSON_CUSTOMER`.
+- Static check: `python3 tool/check_app.py`.

@@ -1,7 +1,7 @@
 import '../utils.dart';
 
-/// Server ke `api/customer/orders/{id}/track/` aur `.../chat/` jawab ke hisse (Phase C10).
-/// Sab fields safe parse hote hain (null / ghalat type par crash nahi).
+/// Parts of the server's `api/customer/orders/{id}/track/` and `.../chat/` responses (Phase C10).
+/// All fields are parsed safely (no crash on null / wrong type).
 
 class GeoPoint {
   final double lat;
@@ -9,7 +9,7 @@ class GeoPoint {
   final String name;
   const GeoPoint(this.lat, this.lng, {this.name = ''});
 
-  /// {lat, lng} na ho / ghalat ho to null.
+  /// null if {lat, lng} is missing / invalid.
   static GeoPoint? from(dynamic j) {
     if (j is! Map) return null;
     final la = j['lat'];
@@ -32,7 +32,7 @@ class TrackRider {
       TrackRider(name: s(j['name']), phone: s(j['phone']), vehicle: s(j['vehicle']));
 }
 
-/// Rider ki live location. `active` false = map band (deliver / cancel / rider abhi raste mein nahi).
+/// The rider's live location. `active` false = map off (delivered / cancelled / rider not on the way yet).
 class TrackData {
   final bool active;
   final String status;

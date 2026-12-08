@@ -4,8 +4,8 @@ import 'package:permission_handler/permission_handler.dart';
 import '../theme.dart';
 import 'permissions_help.dart';
 
-/// Login ke baad ek dafa: notification ki ijazat ka saaf screen (Android 13+ ka system sawal isi ke baad aata hai).
-/// "Baad mein" dabane par dobara nahi aata - Account > Notification madad se kabhi bhi on kar sakte hain.
+/// Shown once after login: a clear notification-permission screen (the Android 13+ system prompt comes right after this).
+/// Tapping "Later" will not show it again - you can turn it on any time from Account > Notification help.
 class NotificationPermissionScreen extends StatefulWidget {
   const NotificationPermissionScreen({super.key});
 
@@ -41,13 +41,13 @@ class _NotificationPermissionScreenState extends State<NotificationPermissionScr
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _note = 'Settings mein Notifications on karein, phir wapas aayein.';
+        _note = 'Turn on Notifications in Settings, then come back.';
       });
       return;
     }
     setState(() {
       _busy = false;
-      _note = 'Ijazat nahi mili. Baad mein Account > Notification madad se on kar sakte hain.';
+      _note = 'Permission was not granted. You can turn it on later from Account > Notification help.';
     });
   }
 
@@ -97,19 +97,19 @@ class _NotificationPermissionScreenState extends State<NotificationPermissionScr
                       ),
                       const SizedBox(height: 22),
                       Text(
-                        _granted ? 'Alerts chalu ho gaye' : 'Order ka haal foran jaanein',
+                        _granted ? 'Alerts are on' : 'Know your order status instantly',
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: kInk),
                       ),
                       const SizedBox(height: 18),
                       if (!_granted) ...[
-                        _point(Icons.phonelink_lock_outlined, 'App band ya screen lock ho tab bhi order ka alert aaye.'),
-                        _point(Icons.two_wheeler_outlined, 'Order qubool, tayyar, rider mil gaya aur pahunch gaya - sab ki khabar.'),
-                        _point(Icons.touch_app_outlined, 'Alert par tap karte hi seedha wohi order khul jaye.'),
+                        _point(Icons.phonelink_lock_outlined, 'Get order alerts even when the app is closed or the screen is locked.'),
+                        _point(Icons.two_wheeler_outlined, 'Order accepted, ready, rider assigned and arrived - you hear about everything.'),
+                        _point(Icons.touch_app_outlined, 'Tap an alert to open that exact order.'),
                       ] else ...[
                         const Text(
-                          'Ab order ke alert aayenge. Ek aakhri cheez: "Battery: Unrestricted" bhi kar dein, '
-                          'warna kuch phones background mein app band kar dete hain aur alert late ho jata hai.',
+                          'Order alerts are now on. One last thing: please also set "Battery: Unrestricted", '
+                          'otherwise some phones close the app in the background and alerts arrive late.',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 15, height: 1.4, color: kInk),
                         ),
@@ -127,17 +127,17 @@ class _NotificationPermissionScreenState extends State<NotificationPermissionScr
               if (!_granted) ...[
                 FilledButton(
                   onPressed: _busy ? null : _allow,
-                  child: Text(_busy ? 'Ek lamha...' : 'Ijazat dein'),
+                  child: Text(_busy ? 'One moment...' : 'Allow'),
                 ),
                 const SizedBox(height: 6),
                 TextButton(
                   onPressed: _busy ? null : () => Navigator.of(context).pop(),
-                  child: const Text('Baad mein'),
+                  child: const Text('Later'),
                 ),
               ] else ...[
-                FilledButton(onPressed: _openBattery, child: const Text('Battery setting dekhein')),
+                FilledButton(onPressed: _openBattery, child: const Text('View battery settings')),
                 const SizedBox(height: 6),
-                TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Theek hai')),
+                TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('OK')),
               ],
             ],
           ),

@@ -3,7 +3,7 @@ Phase C7 tests: api/customer/cart/ (get, count, add, update, remove, clear, ack,
 
 Run:  python manage.py test app.tests_customer_cart -v 2
 
-Cache locmem par override hai (Redis ki zaroorat nahi). Migration 0066 (CustomerCart) chahiye.
+Cache is overridden with locmem (no Redis needed). Needs migration 0066 (CustomerCart).
 """
 from datetime import timedelta
 from decimal import Decimal
@@ -86,7 +86,7 @@ class CartAddTests(CartBase):
         line = c['items'][0]
         self.assertEqual((line['product_id'], line['quantity'], line['line_total']), (p.pk, 2, 200.0))
         self.assertTrue(c['can_checkout'])
-        # GET wahi dikhaye
+        # GET shows the same
         self.assertEqual(self.cart()['total'], 250.0)
 
     def test_add_same_product_twice_sums(self):
@@ -143,7 +143,7 @@ class CartAddTests(CartBase):
         r = self.add(p.pk)
         self.assertEqual(r.status_code, 409)
         self.assertEqual(r.json()['code'], 'store_closed')
-        self.assertIn('band', r.json()['error'])
+        self.assertIn('closed', r.json()['error'])
 
     def test_bad_inputs(self):
         vp, _ = make_store('Shop')
@@ -176,7 +176,7 @@ class CartAddTests(CartBase):
         j = r.json()
         self.assertEqual(j['code'], 'cart_conflict')
         self.assertEqual((j['current_store'], j['new_store']), ('Store A', 'Store B'))
-        self.assertEqual(self.cart()['items'][0]['product_id'], pa.pk)       # purana cart waisa hi
+        self.assertEqual(self.cart()['items'][0]['product_id'], pa.pk)       # old cart unchanged
         r = self.add(pb.pk, 1, replace_cart=True)
         self.assertEqual(r.status_code, 200)
         c = r.json()['cart']
@@ -241,7 +241,7 @@ class CartUpdateTests(CartBase):
         Inventory.objects.filter(product=self.p).update(stock=2)
         self.assertTrue(self.cart()['has_issues'])                           # 5 > 2: warning
         c = self.post(UPDATE, {'product_id': self.p.pk, 'quantity': 3}, self.ta).json()['cart']
-        self.assertEqual(c['count'], 3)                                       # kam karna chalta hai
+        self.assertEqual(c['count'], 3)                                       # decreasing works
         c = self.post(UPDATE, {'product_id': self.p.pk, 'quantity': 2}, self.ta).json()['cart']
         self.assertFalse(c['has_issues'])
 
@@ -251,7 +251,7 @@ class CartUpdateTests(CartBase):
         self.add(p2.pk, 2)
         c = self.post(REMOVE, {'product_id': self.p.pk}, self.ta).json()['cart']
         self.assertEqual([i['product_id'] for i in c['items']], [p2.pk])
-        # dobara remove par bhi theek (double tap)
+        # removing again is also fine (double tap)
         self.assertEqual(self.post(REMOVE, {'product_id': self.p.pk}, self.ta).status_code, 200)
         c = self.post(CLEAR, {}, self.ta).json()['cart']
         self.assertEqual((c['items'], c['total']), ([], 0))
@@ -269,7 +269,7 @@ class CartOwnershipTests(CartBase):
         self.add(p.pk, 2, token=self.ta)
         self.assertEqual(self.cart(self.tb)['items'], [])
         self.assertEqual(self.get(COUNT, token=self.tb).json()['count'], 0)
-        # B ka remove / clear A ka cart nahi chhedta
+        # B's remove / clear does not touch A's cart
         self.post(REMOVE, {'product_id': p.pk}, self.tb)
         self.post(CLEAR, {}, self.tb)
         self.assertEqual(self.cart(self.ta)['count'], 2)
@@ -290,9 +290,9 @@ class CartPriceAndIssueTests(CartBase):
         self.assertTrue(c['price_changed'])
         self.assertTrue(line['price_changed'])
         self.assertEqual((line['price'], line['price_was']), (120.0, 100.0))
-        self.assertEqual(c['subtotal'], 240.0)                                # total naye dam par
-        self.assertTrue(any('qeemat' in n for n in c['notices']))
-        self.assertTrue(self.cart()['price_changed'])                         # ack tak alert bana rahe
+        self.assertEqual(c['subtotal'], 240.0)                                # total at the new price
+        self.assertTrue(any('price' in n.lower() for n in c['notices']))
+        self.assertTrue(self.cart()['price_changed'])                         # alert stays until acknowledged
         c = self.post(ACK, {}, self.ta).json()['cart']
         self.assertFalse(c['price_changed'])
         self.assertIsNone(c['items'][0]['price_was'])
@@ -333,7 +333,7 @@ class CartPriceAndIssueTests(CartBase):
         c = self.cart()
         self.assertEqual(c['items'][0]['issue'], 'store_closed')
         self.assertFalse(c['can_checkout'])
-        self.assertIn('band', c['checkout_message'])
+        self.assertIn('closed', c['checkout_message'])
 
     def test_min_order_warning(self):
         self.vp.min_order_amount = D('500')
@@ -385,7 +385,7 @@ class CartMergeTests(CartBase):
         c = self.merge([{'product_id': self.p1.pk, 'quantity': 2}]).json()['cart']
         self.assertEqual(c['count'], 3)
         c = self.merge([{'product_id': self.p1.pk, 'quantity': 50}]).json()['cart']
-        self.assertEqual(c['count'], 10)                                     # stock tak
+        self.assertEqual(c['count'], 10)                                     # up to stock
 
     def test_merge_other_store_skipped(self):
         b, _ = make_store('Shop B')
@@ -425,7 +425,7 @@ class CartPreviewTests(CartBase):
         g = guest.json()['cart']
         self.assertEqual((g['subtotal'], g['delivery_fee'], g['total']), (300.0, 50.0, 350.0))
         self.assertTrue(g['can_checkout'])
-        self.assertEqual(CustomerCart.objects.count(), 0)                    # kuch save nahi
+        self.assertEqual(CustomerCart.objects.count(), 0)                    # nothing saved
         self.add(p.pk, 3)
         self.assertEqual(self.cart()['total'], g['total'])
 

@@ -19,10 +19,10 @@ import 'coupons_screen.dart';
 import 'order_success.dart';
 import 'otp.dart';
 
-/// Phase C8-B: checkout. 4 qadam: Address -> Delivery -> Payment -> Review (coupon + bill + order).
-/// Hisaab server karta hai (`api/customer/checkout/`); app sirf dikhati hai. Order place button dabte hi band
-/// (double tap se do order nahi), aur har koshish par wahi `idempotency_key` jab tak jawab na aaye / net toot jaye:
-/// retry par bhi ek hi order banta hai.
+/// Phase C8-B: checkout. 4 steps: Address -> Delivery -> Payment -> Review (coupon + bill + order).
+/// The server does the calculations (`api/customer/checkout/`); the app only displays them. The Place order button is disabled as soon as it is tapped
+/// (a double tap does not create two orders), and every attempt reuses the same `idempotency_key` until a response arrives / the network drops:
+/// even a retry creates only one order.
 class CheckoutScreen extends StatefulWidget {
   const CheckoutScreen({super.key});
 
@@ -43,7 +43,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String _payment = 'cod';
   String _couponCode = '';
 
-  String? _key; // order ki key: jab tak order ka nateeja na mile wahi rahe
+  String? _key; // order key: stays the same until the order outcome is known
   bool _placing = false;
   String? _placeError;
   bool _netRetry = false;
@@ -77,7 +77,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     return b.toString();
   }
 
-  /// Koi bhi chuni hui cheez badli: purani key chhor do (naya intent), purana error hata do.
+  /// Any selection changed: drop the old key (new intent) and clear the old error.
   void _changed() {
     _key = null;
     _placeError = null;
@@ -106,7 +106,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         return;
       }
       if (e.code == 'address_not_found') {
-        _addressId = null; // chuna hua address ab nahi raha: default par wapas
+        _addressId = null; // the selected address no longer exists: back to default
         if (!silent) return _load();
       }
       setState(() {
@@ -117,12 +117,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _loadError = ApiException('Checkout load nahi ho saka. Dobara koshish karein.', 0, code: 'network');
+        _loadError = ApiException('Could not load checkout. Please try again.', 0, code: 'network');
       });
     }
   }
 
-  /// Server ka jawab lagao: chuni hui cheezen server ke hisaab se theek karo.
+  /// Apply the server response: correct the selections to match the server.
   void _apply(CheckoutData d) {
     _data = d;
     _addressId = d.address?.id;
@@ -134,14 +134,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  // ------------------------------------------------------------------ chunav
+  // ------------------------------------------------------------------ selection
 
-  /// Pate add / badlo (C15). Wapas aane par checkout dobara load: naya address foran list mein.
+  /// Add / edit addresses (C15). On return, checkout reloads: the new address appears in the list right away.
   Future<void> _manageAddresses() async {
     final changed = await Navigator.of(context)
         .push<bool>(MaterialPageRoute<bool>(builder: (_) => const AddressesScreen()));
     if (changed == true && mounted) {
-      _addressId = null; // default par wapas (purana chuna hua address hat gaya ho sakta hai)
+      _addressId = null; // back to default (the previously selected address may have been removed)
       _changed();
       await _load(silent: true);
     }
@@ -175,7 +175,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _applyCoupon() async {
     final code = _couponCtl.text.trim();
     if (code.isEmpty) {
-      setState(() => _couponError = 'Coupon code likhein');
+      setState(() => _couponError = 'Enter a coupon code');
       return;
     }
     FocusScope.of(context).unfocus();
@@ -190,7 +190,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _couponCtl.clear();
       _changed();
       await _load(silent: true);
-      if (mounted) _toast(r.message.isEmpty ? 'Coupon lag gaya' : r.message);
+      if (mounted) _toast(r.message.isEmpty ? 'Coupon applied' : r.message);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _couponError = e.message);
@@ -198,7 +198,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (mounted) setState(() => _couponBusy = false);
   }
 
-  /// "Mere coupons" se chuna hua coupon seedha lagao (code likhne ki zaroorat nahi).
+  /// Apply a coupon chosen from "My coupons" directly (no need to type the code).
   Future<void> _pickCoupon() async {
     final code = await showCouponPicker(context);
     if (!mounted || code == null || code.isEmpty) return;
@@ -215,13 +215,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     await _load(silent: true);
   }
 
-  // ------------------------------------------------------------------ aagay / peechay
+  // ------------------------------------------------------------------ next / back
 
   void _next() {
     final d = _data;
     if (d == null) return;
     if (_step == 0 && d.address == null && _delivery != 'pickup') {
-      _toast('Pehle delivery address chunein.');
+      _toast('Please choose a delivery address first.');
       return;
     }
     if (_step < _stepNames.length - 1) {
@@ -235,14 +235,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (_step > 0) setState(() => _step--);
   }
 
-  // ------------------------------------------------------------------ order place
+  // ------------------------------------------------------------------ place order
 
   Future<void> _place() async {
     if (_placing) return;
     final d = _data;
     if (d == null) return;
     if (!d.canPlace) {
-      _toast(d.message.isNotEmpty ? d.message : 'Cart theek karke dobara try karein.');
+      _toast(d.message.isNotEmpty ? d.message : 'Please fix your cart and try again.');
       return;
     }
     if (d.otpRequired && !d.otpVerified) {
@@ -271,7 +271,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         expectedTotal: cur.bill.total,
       );
       _key = null;
-      state.cart.refresh(silent: true); // server ne cart khali kar diya
+      state.cart.refresh(silent: true); // the server emptied the cart
       if (!mounted) return;
       HapticFeedback.heavyImpact();
       await Navigator.of(context).pushReplacement(
@@ -283,7 +283,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _placeError = 'Order ka nateeja pata nahi chala. Dobara dabayein, order do dafa nahi banega.';
+        _placeError = 'We could not confirm your order. Tap again - the order will not be placed twice.';
         _netRetry = true;
       });
     }
@@ -295,22 +295,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       Navigator.of(context).maybePop();
       return;
     }
-    // Net toota ya server 5xx: order shayad ban gaya ho. Wahi key rakho: dobara dabane par wahi order milega.
+    // Network dropped or server 5xx: the order may have been created. Keep the same key: tapping again returns that same order.
     if (e.isNetwork || e.status >= 500) {
       setState(() {
-        _placeError = '${e.message}\nDobara dabayein: agar order ho chuka hoga to dobara nahi banega.';
+        _placeError = '${e.message}\nTap again: if the order already went through, it will not be placed twice.';
         _netRetry = true;
       });
       return;
     }
-    // Server ne saaf mana kiya: order nahi bana, naya intent.
+    // The server clearly refused: no order was created, new intent.
     _key = null;
     if (e.code == 'price_changed') {
       final c = e.data['checkout'];
       if (c is Map) {
         setState(() {
           _apply(CheckoutData.fromJson(asMap(c)));
-          _placeError = 'Qeemat badal gayi hai. Naya total ${rs(_data!.bill.total)} hai. Dekh kar dobara order karein.';
+          _placeError = 'Prices have changed. The new total is ${rs(_data!.bill.total)}. Please review and place your order again.';
         });
         return;
       }
@@ -366,9 +366,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (_loadError != null && !_loading) {
         return EmptyState(
           icon: _loadError!.isNetwork ? Icons.wifi_off_rounded : Icons.receipt_long_outlined,
-          title: 'Checkout nahi khul saka',
+          title: 'Could not load checkout',
           message: _loadError!.message,
-          action: FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+          action: FilledButton(onPressed: _load, child: const Text('Try again')),
         );
       }
       return const _CheckoutSkeleton();
@@ -376,9 +376,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (d.cart.isEmpty && !_placing) {
       return EmptyState(
         icon: Icons.shopping_cart_outlined,
-        title: 'Cart khali hai',
-        message: 'Pehle kuch items cart mein dalein.',
-        action: FilledButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Wapas')),
+        title: 'Your cart is empty',
+        message: 'Add some items to your cart first.',
+        action: FilledButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Go back')),
       );
     }
     return RefreshIndicator(
@@ -436,11 +436,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   void _copyNumber(String number) {
     Clipboard.setData(ClipboardData(text: number));
-    _toast('Number copy ho gaya.');
+    _toast('Number copied.');
   }
 }
 
-// ---------------------------------------------------------------- qadam ki patti
+// ---------------------------------------------------------------- step bar
 
 class _StepHeader extends StatelessWidget {
   final List<String> names;
@@ -512,11 +512,11 @@ class _AddressStep extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _StepTitle('Kahan deliver karein?'),
+        const _StepTitle('Where should we deliver?'),
         if (list.isEmpty)
           const NoticeCard(
             level: NoticeLevel.warn,
-            text: 'Abhi koi address save nahi. Neeche "Naya address add karein" dabayein.',
+            text: 'No saved address yet. Tap "Add new address" below.',
           )
         else
           for (final a in list)
@@ -527,13 +527,13 @@ class _AddressStep extends StatelessWidget {
                 onTap: () => onPick(a),
                 icon: a.type == 'office' ? Icons.business_rounded : Icons.home_rounded,
                 title: '${a.typeLabel} - ${a.fullName}',
-                lines: [a.fullAddress, if (a.landmark.isNotEmpty) 'Nishani: ${a.landmark}', a.phone],
+                lines: [a.fullAddress, if (a.landmark.isNotEmpty) 'Landmark: ${a.landmark}', a.phone],
               ),
             ),
         OutlinedButton.icon(
           onPressed: onManage,
           icon: const Icon(Icons.add_location_alt_outlined),
-          label: Text(list.isEmpty ? 'Naya address add karein' : 'Pate add / badlein'),
+          label: Text(list.isEmpty ? 'Add new address' : 'Add / edit addresses'),
         ),
       ],
     );
@@ -554,14 +554,14 @@ class _DeliveryStep extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _StepTitle('Delivery ka tareeqa'),
+        const _StepTitle('Delivery method'),
         if (store != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: Text('${store.name} se order', style: const TextStyle(color: kMuted, fontWeight: FontWeight.w600)),
+            child: Text('Order from ${store.name}', style: const TextStyle(color: kMuted, fontWeight: FontWeight.w600)),
           ),
         if (data.options.isEmpty)
-          const NoticeCard(text: 'Standard delivery (store ke hisaab se).')
+          const NoticeCard(text: 'Standard delivery (as set by the store).')
         else
           for (final o in data.options)
             Padding(
@@ -602,7 +602,7 @@ class _PaymentStep extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _StepTitle('Payment kaise karein?'),
+        const _StepTitle('How would you like to pay?'),
         for (final m in methods)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -630,7 +630,7 @@ class _PaymentStep extends StatelessWidget {
                         Text(sel.number,
                             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kInk)),
                         const SizedBox(height: 4),
-                        const Text('Order ke baad is number par payment bhej dein.',
+                        const Text('After placing the order, send the payment to this number.',
                             style: TextStyle(color: kMuted, fontSize: 12.5)),
                       ],
                     ),
@@ -697,7 +697,7 @@ class _ReviewStep extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _StepTitle('Order dekh lein'),
+        const _StepTitle('Review your order'),
         if (placeError != null) ...[
           NoticeCard(text: placeError!, level: NoticeLevel.error),
           const SizedBox(height: 12),
@@ -746,8 +746,8 @@ class _ReviewStep extends StatelessWidget {
         const SizedBox(height: 10),
         _InfoRow(
           icon: Icons.location_on_rounded,
-          title: data.deliverySelected == 'pickup' ? 'Store se uthayen' : (data.address?.fullName ?? 'Address'),
-          text: data.deliverySelected == 'pickup' ? '' : (data.address?.fullAddress ?? 'Address nahi chuna'),
+          title: data.deliverySelected == 'pickup' ? 'Pick up from store' : (data.address?.fullName ?? 'Address'),
+          text: data.deliverySelected == 'pickup' ? '' : (data.address?.fullAddress ?? 'No address selected'),
           onEdit: () => onEdit(0),
         ),
         const SizedBox(height: 8),
@@ -816,14 +816,14 @@ class _CouponBox extends StatelessWidget {
                   Text(info.code, style: const TextStyle(fontWeight: FontWeight.w800, color: kInk)),
                   Text(
                     info.freeDelivery
-                        ? 'Free delivery lag gayi'
-                        : 'Aap ki ${rs(info.saving)} ki bachat',
+                        ? 'Free delivery applied'
+                        : 'You save ${rs(info.saving)}',
                     style: const TextStyle(color: kGreen, fontWeight: FontWeight.w600, fontSize: 13),
                   ),
                 ],
               ),
             ),
-            TextButton(onPressed: onRemove, child: const Text('Hatayen')),
+            TextButton(onPressed: onRemove, child: const Text('Remove')),
           ],
         ),
       );
@@ -855,7 +855,7 @@ class _CouponBox extends StatelessWidget {
                 onPressed: busy ? null : onApply,
                 child: busy
                     ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2.2))
-                    : const Text('Lagayen'),
+                    : const Text('Apply'),
               ),
             ),
           ],
@@ -870,7 +870,7 @@ class _CouponBox extends StatelessWidget {
           child: TextButton.icon(
             onPressed: busy ? null : onPick,
             icon: const Icon(Icons.local_offer_outlined, size: 18),
-            label: const Text('Mere coupons dekhein'),
+            label: const Text('View my coupons'),
           ),
         ),
       ],
@@ -891,7 +891,7 @@ class _BillCard extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         child: Column(
           children: [
-            _BillRow('Items ka total', rs(bill.subtotal)),
+            _BillRow('Items total', rs(bill.subtotal)),
             const SizedBox(height: 8),
             _BillRow('Delivery', deliveryFree ? 'Free' : rs(bill.deliveryFee),
                 valueColor: deliveryFree ? kGreen : null),
@@ -900,7 +900,7 @@ class _BillCard extends StatelessWidget {
               _BillRow('Coupon ${coupon.code}', '- ${rs(bill.discount)}', valueColor: kGreen),
             ],
             const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider(height: 1)),
-            _BillRow('Kul rakam', rs(bill.total), big: true),
+            _BillRow('Total', rs(bill.total), big: true),
           ],
         ),
       ),
@@ -969,7 +969,7 @@ class _InfoRow extends StatelessWidget {
                 ],
               ),
             ),
-            TextButton(onPressed: onEdit, child: const Text('Badlein')),
+            TextButton(onPressed: onEdit, child: const Text('Change')),
           ],
         ),
       ),
@@ -977,7 +977,7 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------- chhote widgets
+// ---------------------------------------------------------------- small widgets
 
 class _StepTitle extends StatelessWidget {
   final String text;
@@ -990,7 +990,7 @@ class _StepTitle extends StatelessWidget {
       );
 }
 
-/// Radio jaisa card (address / delivery / payment ka chunav).
+/// Radio-style card (for choosing address / delivery / payment).
 class _ChoiceCard extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
@@ -1099,7 +1099,7 @@ class _BottomBar extends StatelessWidget {
             Expanded(
               child: isLast
                   ? BusyButton(
-                      label: retry ? 'Dobara koshish - ${rs(total)}' : 'Order karein - ${rs(total)}',
+                      label: retry ? 'Try again - ${rs(total)}' : 'Place order - ${rs(total)}',
                       busy: busy,
                       icon: Icons.check_circle_outline_rounded,
                       onPressed: canPlace ? onPlace : null,
@@ -1110,7 +1110,7 @@ class _BottomBar extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Flexible(
-                              child: Text('Aagay - ${rs(total)}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                              child: Text('Next - ${rs(total)}', maxLines: 1, overflow: TextOverflow.ellipsis)),
                           const SizedBox(width: 6),
                           const Icon(Icons.arrow_forward_rounded, size: 20),
                         ],

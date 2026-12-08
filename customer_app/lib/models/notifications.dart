@@ -1,14 +1,14 @@
 import '../utils.dart';
 
-/// Server ke `notifications/`, `notifications/prefs/`, `support/` jawab ke hisse (Phase C16).
+/// Parts of the server's `notifications/`, `notifications/prefs/` and `support/` responses (Phase C16).
 
-/// Inbox ki ek entry.
+/// One inbox entry.
 class NotificationItem {
   final int id;
   final String kind; // order_accepted | order_ready | ... | offer | info
   final String title;
   final String body;
-  final int orderId; // 0 = is entry ka order nahi (ya hat chuka)
+  final int orderId; // 0 = this entry has no order (or it was removed)
   final String orderNo;
   final bool isRead;
   final DateTime? createdAt;
@@ -50,7 +50,7 @@ class NotificationItem {
   bool get isOffer => kind == 'offer';
 }
 
-/// Inbox ka ek page.
+/// One page of the inbox.
 class NotificationListData {
   final List<NotificationItem> items;
   final int page;
@@ -72,7 +72,7 @@ class NotificationListData {
       );
 }
 
-/// Alert ki pasand (server par).
+/// Alert preferences (on the server).
 class NotificationPrefs {
   final bool orderUpdates;
   final bool offers;
@@ -93,15 +93,15 @@ class FaqItem {
   const FaqItem({required this.q, required this.a});
 }
 
-/// Madad ka data: rabta + FAQ.
+/// Help data: contact + FAQ.
 class SupportInfo {
   final String name;
   final String phone;
   final String email;
   final bool whatsappAvailable;
   final String whatsappUrl;
-  final String orderNo; // khali = koi order nahi
-  final String orderWhatsappUrl; // is order ke baare mein pehle se likha message
+  final String orderNo; // empty = no order
+  final String orderWhatsappUrl; // pre-written message about this order
   final List<FaqItem> faq;
 
   const SupportInfo({
@@ -126,7 +126,7 @@ class SupportInfo {
         faq: listOfMaps(j['faq']).map((f) => FaqItem(q: s(f['q']), a: s(f['a']))).where((f) => f.q.isNotEmpty).toList(),
       );
 
-  /// Is order ke liye alag message ho to wahi, warna aam message.
+  /// The message for this order if there is a separate one, otherwise the general message.
   String get bestWhatsappUrl => orderWhatsappUrl.isNotEmpty ? orderWhatsappUrl : whatsappUrl;
   bool get hasContact => whatsappAvailable || phone.isNotEmpty || email.isNotEmpty;
 }

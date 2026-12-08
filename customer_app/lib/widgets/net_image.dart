@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import '../services/api.dart';
 import '../theme.dart';
 
-/// Server ki tasveer (cache ke sath). Link na ho / load na ho to naram sa icon wala dibba - kabhi crash ya laal screen nahi.
-/// `path` server ka relative (/media/...) ya poora link ho sakta hai.
+/// Image from the server (cached). If there is no link / it fails to load, shows a soft icon box - never a crash or red screen.
+/// `path` can be a server-relative path (/media/...) or a full link.
 class NetImage extends StatelessWidget {
   final String path;
   final double? width;

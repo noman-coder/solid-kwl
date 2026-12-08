@@ -1,24 +1,24 @@
 """
-Customer Android app ki JSON API - Phase C16: Notification inbox, preferences, support (madad).
+Customer Android app JSON API - Phase C16: Notification inbox, preferences, support (help).
 
-Endpoints (sab `api/customer/...`):
-    GET  notifications/?page=&unread=1   inbox (nayi pehle, 20 / page). `unread=1` = sirf na-parhi. Jawab mein `unread_count` bhi.   LOGIN
-    GET  notifications/unread/           sirf na-parhi ginti (bell ke badge ke liye, halka)                                           LOGIN
-    POST notifications/read/             {id} ya {ids: [..]} parha hua nishan lagao (apni hi entries; doosre ki id chup-chap nazar-andaz)  LOGIN
-    POST notifications/read-all/         sab parhi hui                                                                                 LOGIN
-    GET/POST notifications/prefs/        {order_updates, offers} (true/false). POST mein jo bheja wahi badalta hai.                    LOGIN
-    GET  support/?order=<id>             madad: WhatsApp link, phone, email, FAQ. Guest bhi dekh sakta hai. Login customer `order`
-                                         de to us (apne) order ka pehle se likha WhatsApp message (support_text).
+Endpoints (all under `api/customer/...`):
+    GET  notifications/?page=&unread=1   inbox (newest first, 20 / page). `unread=1` = unread only. The response also has `unread_count`.   LOGIN
+    GET  notifications/unread/           unread count only (for the bell badge, lightweight)                                           LOGIN
+    POST notifications/read/             {id} or {ids: [..]} mark as read (own entries only; other people's ids are silently ignored)  LOGIN
+    POST notifications/read-all/         mark all as read                                                                              LOGIN
+    GET/POST notifications/prefs/        {order_updates, offers} (true/false). POST changes only what was sent.                        LOGIN
+    GET  support/?order=<id>             help: WhatsApp link, phone, email, FAQ. Guests can see it too. If a logged-in customer passes
+                                         `order`, the response has a prefilled WhatsApp message for that (own) order (support_text).
 
-Inbox ki entries server khud banata hai: `customer_push.notify_customer` / `notify_order_event` (C2) push ke saath inbox mein
-bhi likhte hain (FCM na ho / token na ho tab bhi). Yahan sirf parhna / nishan lagana hai.
+Inbox entries are created by the server itself: `customer_push.notify_customer` / `notify_order_event` (C2) write to the
+inbox together with the push (even without FCM / a token). This module only reads / marks them.
 
 Rules:
-- Sirf apni inbox: har query `customer=profile.customer` se bandhi hai; doosre ki entry kabhi nahi dikhti / badalti.
-- Inbox ki entry mein order sirf tab jab wo isi customer ka ho (record_inbox ye check karta hai).
-- Prefs ka asar push par: order_updates band -> order ki push nahi (inbox mein entry rehti hai); offers band -> offer ki push
-  aur inbox entry dono nahi (customer_push.notify_customer).
-- WhatsApp link maujooda `whatsapp_link.py` se (CompanyInfo.contact_number); number na ho to `whatsapp_available=false`.
+- Own inbox only: every query is bound to `customer=profile.customer`; another customer's entry is never shown or changed.
+- An inbox entry links an order only if it belongs to this customer (record_inbox checks this).
+- Effect of prefs on push: order_updates off -> no order push (the inbox entry stays); offers off -> no offer push
+  and no inbox entry (customer_push.notify_customer).
+- The WhatsApp link comes from the existing `whatsapp_link.py` (CompanyInfo.contact_number); with no number, `whatsapp_available=false`.
 - Migration 0069 (CustomerNotification, CustomerNotificationPrefs).
 """
 import logging
@@ -37,28 +37,28 @@ PAGE_SIZE = 20
 MAX_READ_IDS = 100
 
 FAQ = [
-    ('Order kaise karein?',
-     'Store ya product chunein, cart mein dalein, phir Cart se checkout karein: pata, delivery aur payment chun kar '
-     '"Order karein" dabayein.'),
-    ('Order kahan tak pahuncha, kaise dekhein?',
-     'Orders tab mein apna order kholein. Rider raste mein ho to live map aur chat wahin milta hai.'),
-    ('Order cancel kaise karein?',
-     'Orders tab mein order kholein aur "Cancel" dabayein. Cancel sirf tab hota hai jab tak order ka status '
-     'cancel hone ki ijazat de; warna store se rabta karein.'),
-    ('Payment kaise hogi?',
-     'Checkout par jo payment ke tareeqe dikhte hain wahi chalte hain (aam taur par Cash on Delivery).'),
-    ('Delivery charges kitne hain?',
-     'Har store ke charges alag ho sakte hain. Cart aur checkout par bill mein delivery charges saaf likhe hote hain, '
-     'aur free delivery ki hadd bhi.'),
-    ('Coupon kaise lagayein?',
-     'Checkout par coupon code likhein ya "Mere coupons" se chunein. Min order aur expiry ki shart coupon par likhi hoti hai.'),
-    ('Notification nahi aa rahi',
-     'Account > Settings mein "Order updates" on hon, phone ki Settings mein is app ki notification ijazat on ho, '
-     'aur battery saver app ko band na kare. "Notification madad" screen mein poori tafseel hai.'),
-    ('Password bhool gaya',
-     'Login screen par "Password bhool gaye" dabayein; 6-digit code WhatsApp ya email par aayega.'),
-    ('Account kaise hataun?',
-     'Account tab > "Account hatayein". Koi order chal raha ho to pehle wo mukammal hona chahiye.'),
+    ('How do I place an order?',
+     'Choose a store or product, add it to your cart, then check out from the Cart: choose your address, delivery and '
+     'payment method and tap "Place order".'),
+    ('How do I track my order?',
+     'Open your order in the Orders tab. When the rider is on the way, the live map and chat are right there.'),
+    ('How do I cancel an order?',
+     'Open the order in the Orders tab and tap "Cancel order". You can cancel only while the order status still '
+     'allows it; otherwise please contact the store.'),
+    ('How will I pay?',
+     'You can use the payment methods shown at checkout (usually Cash on Delivery).'),
+    ('How much is delivery?',
+     'Each store can have different charges. Delivery charges are shown clearly in the bill on the Cart and checkout, '
+     'along with the free delivery limit.'),
+    ('How do I use a coupon?',
+     'Enter a coupon code at checkout or choose one from "My coupons". The minimum order and expiry terms are shown on the coupon.'),
+    ('I am not getting notifications',
+     'Make sure "Order updates" is on in Account > Settings, notifications are allowed for this app in your phone\'s Settings, '
+     'and battery saver is not stopping the app. The "Notification help" screen has full details.'),
+    ('I forgot my password',
+     'On the login screen tap "Forgot password?"; a 6-digit code will arrive on WhatsApp or by email.'),
+    ('How do I delete my account?',
+     'Go to the Account tab > "Delete account". If an order is in progress, it must be completed first.'),
 ]
 
 
@@ -89,7 +89,7 @@ def _prefs_json(customer):
 
 @customer_api(['GET'])
 def api_notifications(request, profile):
-    """Inbox ka ek page. `unread_count` hamesha poori inbox ka (filter ka nahi)."""
+    """One page of the inbox. `unread_count` always covers the whole inbox (not the filter)."""
     customer = profile.customer
     qs = CustomerNotification.objects.filter(customer=customer)
     if request.GET.get('unread') == '1':
@@ -115,7 +115,7 @@ def api_notifications_unread(request, profile):
 
 @customer_api(['POST'])
 def api_notifications_read(request, profile):
-    """{id} ya {ids: [..]}: apni na-parhi entries parhi hui. Ghalat / doosre ki id chup-chap nazar-andaz."""
+    """{id} or {ids: [..]}: mark own unread entries as read. Wrong ids / other people's ids are silently ignored."""
     d = _data(request)
     raw = d.get('ids') if isinstance(d.get('ids'), list) else [d.get('id')]
     ids = []
@@ -127,7 +127,7 @@ def api_notifications_read(request, profile):
         except (TypeError, ValueError):
             continue
     if not ids:
-        return _err('Kaun si notification? id bhejein.', code='bad_id')
+        return _err('Which notification? Please send an id.', code='bad_id')
     CustomerNotification.objects.filter(customer=profile.customer, pk__in=ids, is_read=False).update(is_read=True)
     return JsonResponse({'ok': True, 'unread': _unread(profile.customer)})
 
@@ -142,7 +142,7 @@ def api_notifications_read_all(request, profile):
 
 @customer_api(['GET', 'POST'])
 def api_notification_prefs(request, profile):
-    """GET: abhi ki pasand. POST: {order_updates?, offers?} (sirf true / false); jo bheja wahi badalta hai."""
+    """GET: current preferences. POST: {order_updates?, offers?} (true / false only); only what was sent is changed."""
     customer = profile.customer
     if request.method == 'GET':
         return JsonResponse({'ok': True, 'prefs': _prefs_json(customer)})
@@ -151,7 +151,7 @@ def api_notification_prefs(request, profile):
     for key in ('order_updates', 'offers'):
         if key in d:
             if not isinstance(d.get(key), bool):
-                return _err('Sirf on / off (true / false) bhejein.', code='bad_value')
+                return _err('Please send only on / off (true / false).', code='bad_value')
             changes[key] = d[key]
     if changes:
         CustomerNotificationPrefs.objects.update_or_create(customer=customer, defaults=changes)
@@ -162,12 +162,12 @@ def api_notification_prefs(request, profile):
 
 @customer_api_optional(['GET'])
 def api_support(request, profile):
-    """Madad: WhatsApp, phone, email, FAQ. Guest ke liye bhi (login ya order ke baghair)."""
+    """Help: WhatsApp, phone, email, FAQ. Also for guests (no login or order needed)."""
     company = None
     try:
         company = CompanyInfo.objects.first()
     except Exception:
-        logger.exception('support: CompanyInfo nahi parh saka')
+        logger.exception('support: could not read CompanyInfo')
     wa_url = build_whatsapp_link(company) if company else ''
     order_wa_url = ''
     order_no = ''
@@ -177,7 +177,7 @@ def api_support(request, profile):
         except (TypeError, ValueError):
             oid = None
         if oid:
-            order = SaleOrder.objects.filter(pk=oid, customer=profile.customer).first()   # sirf apna order
+            order = SaleOrder.objects.filter(pk=oid, customer=profile.customer).first()   # own order only
             if order is not None:
                 order_no = order.order_no
                 order_wa_url = build_whatsapp_link(company, support_text(order.order_no))

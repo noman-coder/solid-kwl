@@ -10,8 +10,8 @@ import '../widgets/notice_card.dart';
 import 'forgot.dart';
 import 'register.dart';
 
-/// Login zaroori ho (checkout, orders...) to yeh chalayein: login screen kholta hai, kamyab hone par true.
-/// Pehle se login ho to seedha true.
+/// Run this when login is required (checkout, orders...): opens the login screen, returns true on success.
+/// If already logged in, returns true right away.
 Future<bool> ensureLoggedIn(BuildContext context) async {
   if (AppScope.read(context).loggedIn) return true;
   final ok = await Navigator.of(context)
@@ -19,7 +19,7 @@ Future<bool> ensureLoggedIn(BuildContext context) async {
   return ok == true;
 }
 
-/// Phone + password se login. Kamyab hone par `Navigator.pop(true)`.
+/// Log in with phone + password. On success `Navigator.pop(true)`.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
   @override
@@ -33,7 +33,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _busy = false;
   bool _hide = true;
   String? _error;
-  String? _info; // password reset kamyab hone ka message
+  String? _info; // message shown after a successful password reset
 
   @override
   void dispose() {
@@ -43,7 +43,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
-    if (_busy) return; // double tap se do dafa login nahi
+    if (_busy) return; // a double tap does not log in twice
     FocusScope.of(context).unfocus();
     if (!(_form.currentState?.validate() ?? false)) return;
     setState(() {
@@ -55,9 +55,9 @@ class _LoginScreenState extends State<LoginScreen> {
       final r = await Api.login(_phone.text.trim(), _pass.text);
       if (!mounted) return;
       AppScope.read(context)
-          .onAuthenticated(r.customer, message: 'Khush aamdeed ${r.customer.firstName}!');
+          .onAuthenticated(r.customer, message: 'Welcome, ${r.customer.firstName}!');
       Navigator.of(context).pop(true);
-      return; // screen band ho chuki hai
+      return; // the screen is already closed
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
@@ -79,7 +79,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _register() async {
     final ok = await Navigator.of(context)
         .push<bool>(MaterialPageRoute<bool>(builder: (_) => const RegisterScreen()));
-    if (ok == true && mounted) Navigator.of(context).pop(true); // register ke saath login ho gaya
+    if (ok == true && mounted) Navigator.of(context).pop(true); // logged in together with registering
   }
 
   @override
@@ -87,7 +87,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return AuthScaffold(
       appBarTitle: 'Login',
       title: kAppName,
-      subtitle: 'Apne account mein login karein',
+      subtitle: 'Log in to your account',
       children: [
         Form(
           key: _form,
@@ -104,8 +104,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       labelText: 'Phone (03xx...)', prefixIcon: Icon(Icons.phone_outlined)),
                   validator: (v) {
                     final t = (v ?? '').trim();
-                    if (t.isEmpty) return 'Phone number likhein';
-                    if (!isValidPhone(t)) return 'Sahi phone number likhein (03XXXXXXXXX)';
+                    if (t.isEmpty) return 'Enter your phone number';
+                    if (!isValidPhone(t)) return 'Enter a valid phone number (03XXXXXXXXX)';
                     return null;
                   },
                 ),
@@ -119,12 +119,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     labelText: 'Password',
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
-                      tooltip: _hide ? 'Password dikhayein' : 'Password chhupayein',
+                      tooltip: _hide ? 'Show password' : 'Hide password',
                       icon: Icon(_hide ? Icons.visibility_off_outlined : Icons.visibility_outlined),
                       onPressed: () => setState(() => _hide = !_hide),
                     ),
                   ),
-                  validator: (v) => (v ?? '').isEmpty ? 'Password likhein' : null,
+                  validator: (v) => (v ?? '').isEmpty ? 'Enter your password' : null,
                   onFieldSubmitted: (_) => _submit(),
                 ),
               ],
@@ -133,7 +133,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         Align(
           alignment: Alignment.centerRight,
-          child: TextButton(onPressed: _busy ? null : _forgot, child: const Text('Password bhool gaye?')),
+          child: TextButton(onPressed: _busy ? null : _forgot, child: const Text('Forgot password?')),
         ),
         if (_info != null) ...[
           NoticeCard(text: _info!, level: NoticeLevel.success),
@@ -156,11 +156,11 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
         ),
         const SizedBox(height: 14),
-        OutlinedButton(onPressed: _busy ? null : _register, child: const Text('Naya account banayein')),
+        OutlinedButton(onPressed: _busy ? null : _register, child: const Text('Create account')),
         const SizedBox(height: 6),
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Abhi nahi, pehle dekhna hai'),
+          child: const Text('Not now, just browsing'),
         ),
       ],
     );

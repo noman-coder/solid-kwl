@@ -1,9 +1,9 @@
-"""Checkout ke liye cart: Buy Now mode mein sirf wahi ek product, warna normal cart."""
+"""Cart for checkout: in Buy Now mode only that one product, otherwise the normal cart."""
 
 
 def get_checkout_cart(request):
-    """Buy Now mode mein sirf wahi ek product (customer ki asli cart mehfooz rehti hai);
-    warna normal cart."""
+    """In Buy Now mode only that one product (the customer's real cart is kept safe);
+    otherwise the normal cart."""
     if request.session.get('buy_now_mode'):
         item = request.session.get('buy_now_item')
         if item:

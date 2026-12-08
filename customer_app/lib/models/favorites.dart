@@ -1,9 +1,9 @@
 import '../utils.dart';
 import 'home.dart';
 
-/// Server ke `api/customer/wishlist/` aur `favorites/stores/` jawab ke hisse (Phase C12). Sab fields safe parse hote hain.
+/// Parts of the server's `api/customer/wishlist/` and `favorites/stores/` responses (Phase C12). All fields are parsed safely.
 
-/// Pasandida product (card + stock ki halat).
+/// A favorite product (card + stock state).
 class WishlistItem {
   final ProductCard card;
   final int stock;
@@ -22,7 +22,7 @@ class WishlistItem {
 
 class WishlistData {
   final List<WishlistItem> items;
-  final int hiddenCount; // ab live nahi (band / hata diye gaye) - dikhaye nahi jate
+  final int hiddenCount; // no longer live (closed / removed) - not shown
 
   const WishlistData({required this.items, required this.hiddenCount});
 
@@ -41,7 +41,7 @@ class FavoriteStoresData {
       FavoriteStoresData(stores: listOfMaps(j['stores']).map(StoreCard.fromJson).toList());
 }
 
-/// Dil dabane (POST) ka jawab.
+/// Response to tapping the heart (POST).
 class FavoriteToggleResult {
   final bool saved;
   final int count;

@@ -6,8 +6,8 @@ import '../utils.dart';
 import 'fav_heart.dart';
 import 'net_image.dart';
 
-/// Home par stores: side ki taraf scroll hone wali rows (4 ya zyada stores par 2 rows).
-/// Scroll ki patti hamesha nazar aati hai aur agla card thora sa jhalakta hai, taake pata chale aur stores bhi hain.
+/// Stores on Home: horizontally scrolling rows (2 rows when there are 4 or more stores).
+/// The scroll bar is always visible and the next card peeks in slightly, so it's clear there are more stores.
 class StoreRows extends StatefulWidget {
   final List<StoreCard> stores;
   final void Function(StoreCard) onTap;
@@ -30,11 +30,11 @@ class _StoreRowsState extends State<StoreRows> {
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3).toDouble();
     final width = MediaQuery.sizeOf(context).width;
-    final cardW = (width * 0.74).clamp(240.0, 300.0).toDouble(); // agla card jhalakta rahe
+    final cardW = (width * 0.74).clamp(240.0, 300.0).toDouble(); // so the next card peeks in
     final cardH = 104.0 * scale;
     final rows = widget.stores.length >= 4 ? 2 : 1;
     const gap = 10.0;
-    final height = rows * cardH + (rows - 1) * gap + 14; // 14 = scroll patti ki jagah
+    final height = rows * cardH + (rows - 1) * gap + 14; // 14 = space for the scroll bar
     return SizedBox(
       height: height,
       child: Scrollbar(
@@ -128,7 +128,7 @@ class _StoreMini extends StatelessWidget {
                                 fontWeight: FontWeight.w700,
                                 color: st.freeDelivery ? kGreen : kInk)),
                         if (closed)
-                          Text(st.closedMessage.isNotEmpty ? st.closedMessage : 'Abhi band hai',
+                          Text(st.closedMessage.isNotEmpty ? st.closedMessage : 'Currently closed',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.red.shade700)),

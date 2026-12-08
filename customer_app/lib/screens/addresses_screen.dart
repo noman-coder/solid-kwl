@@ -12,9 +12,9 @@ import '../widgets/empty_state.dart';
 import '../widgets/skeleton.dart';
 import 'address_form_screen.dart';
 
-/// Phase C15: mere pate. Add / edit / delete / default. GPS wala "meri location" button profile ki delivery
-/// location set karta hai (addresses ke saath coordinates save nahi hote).
-/// `pickMode` true ho to address par tap karne se woh address wapas jata hai (checkout ke liye).
+/// Phase C15: my addresses. Add / edit / delete / default. The GPS "My location" button sets the profile's delivery
+/// location (coordinates are not saved with addresses).
+/// If `pickMode` is true, tapping an address returns it (for checkout).
 class AddressesScreen extends StatefulWidget {
   final bool pickMode;
   const AddressesScreen({super.key, this.pickMode = false});
@@ -67,7 +67,7 @@ class _AddressesScreenState extends State<AddressesScreen> {
     if (r != null && mounted) {
       _changed = true;
       setState(() => _data = r);
-      _toast(r.message.isNotEmpty ? r.message : 'Address save ho gaya.');
+      _toast(r.message.isNotEmpty ? r.message : 'Address saved.');
     }
   }
 
@@ -88,14 +88,14 @@ class _AddressesScreenState extends State<AddressesScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Address hata dein?'),
+        title: const Text('Remove address?'),
         content: Text(a.fullAddress),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Nahi')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('No')),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
-            child: const Text('Hata dein'),
+            child: const Text('Remove'),
           ),
         ],
       ),
@@ -107,25 +107,25 @@ class _AddressesScreenState extends State<AddressesScreen> {
       if (!mounted) return;
       _changed = true;
       setState(() => _data = r);
-      _toast('Address hata diya.');
+      _toast('Address removed.');
     } on ApiException catch (e) {
       _toast(e.message);
     }
     if (mounted) setState(() => _busyId = null);
   }
 
-  /// GPS se delivery location (profile) set karo.
+  /// Set the delivery location (profile) from GPS.
   Future<void> _useGps() async {
     setState(() => _gpsBusy = true);
     String msg;
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        msg = 'Phone ki location (GPS) band hai. Usay on karke dobara koshish karein.';
+        msg = 'Location (GPS) is off on your phone. Turn it on and try again.';
       } else {
         var perm = await Geolocator.checkPermission();
         if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
         if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-          msg = 'Location ki ijazat nahi mili. Phone ki Settings > App > Permissions mein on karein.';
+          msg = 'Location permission was denied. Turn it on in Settings > Apps > Permissions on your phone.';
         } else {
           final pos = await Geolocator.getCurrentPosition(
             locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 15)),
@@ -133,15 +133,15 @@ class _AddressesScreenState extends State<AddressesScreen> {
           await Api.saveLocationLocal(pos.latitude, pos.longitude);
           await Api.sendLocation(pos.latitude, pos.longitude);
           if (mounted) AppScope.read(context).locationChanged();
-          msg = 'Aap ki location save ho gayi.';
+          msg = 'Your location has been saved.';
         }
       }
     } on TimeoutException {
-      msg = 'Location milne mein der lag gayi. Khuli jagah par dobara koshish karein.';
+      msg = 'Getting your location took too long. Try again in an open area.';
     } on ApiException catch (e) {
       msg = e.message;
     } catch (_) {
-      msg = 'Location nahi mil saki.';
+      msg = 'Could not get your location.';
     }
     if (!mounted) return;
     setState(() => _gpsBusy = false);
@@ -157,14 +157,14 @@ class _AddressesScreenState extends State<AddressesScreen> {
         if (!didPop) Navigator.of(context).pop(_changed);
       },
       child: Scaffold(
-        appBar: AppBar(title: Text(widget.pickMode ? 'Address chunein' : 'Mere pate')),
+        appBar: AppBar(title: Text(widget.pickMode ? 'Choose address' : 'My addresses')),
         floatingActionButton: (d != null && d.canAdd)
             ? FloatingActionButton.extended(
                 backgroundColor: kOrange,
                 foregroundColor: Colors.white,
                 onPressed: () => _openForm(),
                 icon: const Icon(Icons.add_location_alt_outlined),
-                label: const Text('Naya address'),
+                label: const Text('New address'),
               )
             : null,
         body: SafeArea(
@@ -173,9 +173,9 @@ class _AddressesScreenState extends State<AddressesScreen> {
               : d == null
                   ? EmptyState(
                       icon: Icons.cloud_off_rounded,
-                      title: 'Pate nahi khul sake',
+                      title: 'Could not load addresses',
                       message: _error,
-                      action: FilledButton(onPressed: _load, child: const Text('Dobara koshish')),
+                      action: FilledButton(onPressed: _load, child: const Text('Try again')),
                     )
                   : RefreshIndicator(color: kOrange, onRefresh: _load, child: _list(d)),
         ),
@@ -197,7 +197,7 @@ class _AddressesScreenState extends State<AddressesScreen> {
                 icon: _gpsBusy
                     ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.my_location_rounded),
-                label: const Text('Meri maujooda location use karein'),
+                label: const Text('Use my current location'),
               ),
               const SizedBox(height: 12),
               if (d.addresses.isEmpty)
@@ -205,8 +205,8 @@ class _AddressesScreenState extends State<AddressesScreen> {
                   height: 320,
                   child: EmptyState(
                     icon: Icons.location_off_outlined,
-                    title: 'Koi address save nahi',
-                    message: 'Order ke liye "Naya address" dabakar apna pata add karein.',
+                    title: 'No saved addresses',
+                    message: 'To place an order, tap "New address" and add your address.',
                   ),
                 )
               else
@@ -214,7 +214,7 @@ class _AddressesScreenState extends State<AddressesScreen> {
               if (!d.canAdd)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text('Zyada se zyada ${d.max} addresses. Naya add karne ke liye koi purana hata dein.',
+                  child: Text('Maximum ${d.max} addresses. Remove an old one to add a new one.',
                       style: const TextStyle(color: kMuted, fontSize: 12)),
                 ),
             ],
@@ -263,25 +263,25 @@ class _AddressesScreenState extends State<AddressesScreen> {
               ),
               const SizedBox(height: 6),
               Text(a.fullAddress, style: const TextStyle(color: kInk, height: 1.3)),
-              if (a.landmark.isNotEmpty) Text('Nishani: ${a.landmark}', style: const TextStyle(color: kMuted)),
+              if (a.landmark.isNotEmpty) Text('Landmark: ${a.landmark}', style: const TextStyle(color: kMuted)),
               Text(a.phone, style: const TextStyle(color: kMuted)),
               if (!widget.pickMode) ...[
                 const SizedBox(height: 6),
                 Row(
                   children: [
                     if (!a.isDefault)
-                      TextButton(onPressed: busy ? null : () => _makeDefault(a), child: const Text('Default banayein')),
+                      TextButton(onPressed: busy ? null : () => _makeDefault(a), child: const Text('Make default')),
                     const Spacer(),
                     if (busy)
                       const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     else ...[
                       IconButton(
-                        tooltip: 'Badlein',
+                        tooltip: 'Edit',
                         onPressed: () => _openForm(a),
                         icon: const Icon(Icons.edit_outlined, size: 20),
                       ),
                       IconButton(
-                        tooltip: 'Hata dein',
+                        tooltip: 'Remove',
                         onPressed: () => _delete(a),
                         icon: Icon(Icons.delete_outline, size: 20, color: Colors.red.shade700),
                       ),

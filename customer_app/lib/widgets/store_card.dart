@@ -6,12 +6,12 @@ import '../utils.dart';
 import 'fav_heart.dart';
 import 'net_image.dart';
 
-/// Store ka card (logo, naam, rating, time, fee, faasla). Band store dhundla + 'abhi band hai' paigham.
+/// Store card (logo, name, rating, time, fee, distance). A closed store is dimmed and shows a 'currently closed' message.
 class StoreCardTile extends StatelessWidget {
   final StoreCard store;
   final VoidCallback? onTap;
 
-  /// Dil se pasandida mein daalne / nikalne par (Pasandida screen list se hatane ke liye).
+  /// Called when the heart adds / removes a favorite (used to remove it from the Favorites screen list).
   final ValueChanged<bool>? onFavoriteChanged;
   const StoreCardTile({super.key, required this.store, this.onTap, this.onFavoriteChanged});
 
@@ -61,7 +61,7 @@ class StoreCardTile extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                             decoration: BoxDecoration(color: kOrangeSoft, borderRadius: BorderRadius.circular(6)),
-                            child: const Text('Naya',
+                            child: const Text('New',
                                 style: TextStyle(color: kOrangeDark, fontSize: 11, fontWeight: FontWeight.w900)),
                           ),
                         ],
@@ -98,8 +98,8 @@ class StoreCardTile extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 8),
                         child: Text(
                           closed
-                              ? (st.closedMessage.isNotEmpty ? st.closedMessage : 'Abhi band hai')
-                              : 'Abhi busy hai - delivery mein der ho sakti hai',
+                              ? (st.closedMessage.isNotEmpty ? st.closedMessage : 'Currently closed')
+                              : 'Busy right now - delivery may be delayed',
                           style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,

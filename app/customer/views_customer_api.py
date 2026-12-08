@@ -1,27 +1,27 @@
 """
-Customer Android app ke liye JSON API (token login).
+JSON API for the Customer Android app (token login).
 
 Phase C1: foundation - register / login / logout / me, phone OTP (send / verify), forgot + reset password.
-          Baqi saari customer API (home, stores, cart, orders...) isi file ke helpers par khadi hongi.
-          Koi migration nahi (sirf maujooda tables: Customer, CustomerProfile, CustomerAddress, CustomerOTP).
-Phase C2: push-token (FCM token register/refresh), logout aur password reset par push token hatna.
-          Nayi table CustomerPushToken (migration 0065, sirf additive). Bhejne ka kaam app/customer_push.py ka hai.
+          All other customer APIs (home, stores, cart, orders...) are built on the helpers in this file.
+          No migration (only existing tables: Customer, CustomerProfile, CustomerAddress, CustomerOTP).
+Phase C2: push token (FCM token register/refresh), push tokens removed on logout and password reset.
+          New table CustomerPushToken (migration 0065, additive only). Sending is handled by app/customer_push.py.
 
-Logic wahi hai jo web ka hai (views_customer_auth: customer_register / customer_login / send_order_otp /
-verify_order_otp, views_password_reset + utils.password_reset), bas JSON mein. Farq sirf itna:
-- API stateless hai (session nahi), is liye token Django signing se banta hai (salt 'customer-api-v1', 30 din).
-  Customer ka password badalne par purane token khud band ho jate hain.
-- OTP verify yahan order auto-place nahi karta (web karta hai). Verify hone par server 30 minute ka "order verified"
-  nishan cache mein rakhta hai; checkout (Phase C8) `is_order_verified(profile)` se wahi check karega.
+The logic is the same as the web (views_customer_auth: customer_register / customer_login / send_order_otp /
+verify_order_otp, views_password_reset + utils.password_reset), just returned as JSON. Differences:
+- The API is stateless (no session), so the token is created with Django signing (salt 'customer-api-v1', 30 days).
+  Changing the customer's password invalidates old tokens automatically.
+- OTP verify does not auto-place an order here (the web does). After verification the server keeps an
+  "order verified" flag in the cache for 30 minutes; checkout (Phase C8) checks it with `is_order_verified(profile)`.
 
 Header:  Authorization: Bearer <token>
-Error format hamesha:  {ok: false, error: '...', message: '...', code: '...'}   (message == error)
+Error format is always:  {ok: false, error: '...', message: '...', code: '...'}   (message == error)
 
-Usool:
-- Har API sirf us customer ka data de (profile.customer). Doosre customer ka order/address/chat kabhi nahi
-  (`owned_order_or_404` / `owned_address_or_404` neeche hain, aglay phases inhi ko use karein).
-- Login lockout: phone + IP par 5 ghalat koshish -> 10 minute. Band (is_active=False) account ko saaf message.
-- Password/token/OTP logging mein kabhi nahi.
+Rules:
+- Every API returns only the data of that customer (profile.customer). Another customer's order/address/chat is never
+  exposed (`owned_order_or_404` / `owned_address_or_404` are below; later phases should use them).
+- Login lockout: 5 wrong attempts per phone + IP -> 10 minutes. A blocked (is_active=False) account gets a clear message.
+- Passwords / tokens / OTPs are never logged.
 """
 import json
 import logging
@@ -53,22 +53,22 @@ logger = logging.getLogger(__name__)
 TOKEN_SALT = 'customer-api-v1'
 TOKEN_MAX_AGE = 30 * 24 * 3600
 
-LOGIN_MAX_ATTEMPTS = 5            # web/vendor wali hi hadd
+LOGIN_MAX_ATTEMPTS = 5            # same limit as web/vendor
 LOGIN_LOCK_SECONDS = 10 * 60
-OTP_RESEND_SECONDS = 60           # OTP dobara mangwane se pehle intezar
-OTP_VALID_SECONDS = 5 * 60        # CustomerOTP.generate_otp: 5 minute
-ORDER_VERIFIED_SECONDS = 30 * 60  # OTP verify ke baad itni der tak order ke liye verified
+OTP_RESEND_SECONDS = 60           # wait before requesting an OTP again
+OTP_VALID_SECONDS = 5 * 60        # CustomerOTP.generate_otp: 5 minutes
+ORDER_VERIFIED_SECONDS = 30 * 60  # how long the customer stays verified for orders after OTP verification
 
-BLOCKED_MSG = 'Aap ka account band hai. Support se rabta karein.'
-BAD_LOGIN_MSG = 'Phone ya password ghalat hai'
-GENERIC_RESET_MSG = ('Agar yeh phone registered hai to 6-digit code bhej diya gaya hai '
-                     '(WhatsApp ya email par, 5 minute valid). Spam folder bhi dekh lein.')
+BLOCKED_MSG = 'Your account is disabled. Please contact support.'
+BAD_LOGIN_MSG = 'Incorrect phone number or password.'
+GENERIC_RESET_MSG = ('If this phone number is registered, a 6-digit code has been sent '
+                     '(via WhatsApp or email, valid for 5 minutes). Please check your spam folder too.')
 
 
 # ---------------------------------------------------------------- helpers
 
 def _data(request):
-    """JSON body ya form dono chalte hain."""
+    """Both a JSON body and form data are accepted."""
     ctype = request.META.get('CONTENT_TYPE', '')
     if 'application/json' in ctype:
         try:
@@ -86,7 +86,7 @@ def _err(msg, status=400, code='error', **extra):
 
 
 def _s(d, key, limit):
-    """Body se text field: sirf string, strip, lambai ki hadd."""
+    """Text field from the body: strings only, stripped, length-limited."""
     v = d.get(key)
     return v.strip()[:limit] if isinstance(v, str) else ''
 
@@ -96,7 +96,7 @@ def _make_token(profile):
 
 
 def _profile_from_request(request):
-    """Bearer token se CustomerProfile; ghalat/expire/purana token, band account ya staff user ho to None."""
+    """CustomerProfile from the Bearer token; None if the token is invalid/expired/outdated, or the account is disabled or a staff user."""
     auth = request.META.get('HTTP_AUTHORIZATION', '')
     if not auth.lower().startswith('bearer '):
         return None
@@ -111,12 +111,12 @@ def _profile_from_request(request):
     if profile.user.is_staff or profile.user.is_superuser:
         return None
     if (profile.user.password or '')[-12:] != payload.get('pv'):
-        return None          # password badal gaya -> purane token band
+        return None          # password changed -> old tokens are invalid
     return profile
 
 
 def _rate_hit(key, limit, window):
-    """Fixed-window counter (cache). True = hadd paar ho gayi. limit 0/None = band. Cache kharab ho to rokte nahi."""
+    """Fixed-window counter (cache). True = limit exceeded. limit 0/None = disabled. If the cache fails, requests are not blocked."""
     if not limit:
         return False
     try:
@@ -133,7 +133,7 @@ def _rate_hit(key, limit, window):
 
 
 def _secure(resp):
-    """Har API jawab: cache na ho (token wala data), browser type guess na kare."""
+    """Every API response: not cached (it may contain token data) and the browser must not guess the content type."""
     resp['Cache-Control'] = 'no-store'
     resp['X-Content-Type-Options'] = 'nosniff'
     return resp
@@ -147,25 +147,25 @@ def _no_store(view):
 
 
 def _run_view(view, request, profile, *args, **kwargs):
-    """View chalao; Http404 -> saaf JSON 404, koi ghair-mutawaqqa galti -> JSON 500 (HTML page / traceback app ko kabhi nahi).
+    """Run the view; Http404 -> clean JSON 404, any unexpected error -> JSON 500 (the app never receives an HTML page / traceback).
 
-    Log mein sirf exception ka traceback jata hai (request body / token / password kabhi nahi).
+    Only the exception traceback is logged (never the request body / token / password).
     """
     try:
         return view(request, profile, *args, **kwargs)
     except Http404:
-        return _err('Yeh cheez nahi mili', 404, code='not_found')
+        return _err('Not found.', 404, code='not_found')
     except Exception:
         logger.exception('customer api unexpected error (%s)', getattr(view, '__name__', 'view'))
-        return _err('Kuch masla ho gaya. Thori der baad dobara try karein.', 500, code='server_error')
+        return _err('Something went wrong. Please try again in a moment.', 500, code='server_error')
 
 
 def customer_api(methods):
     """csrf_exempt + method check + token check + rate limit + gzip.
 
-    View ko (request, profile, ...) milta hai; customer = profile.customer.
-    Rate limit: ek customer ke liye `CUSTOMER_API_RATE_LIMIT` requests / `CUSTOMER_API_RATE_WINDOW` second
-    (429 + `Retry-After`). Default 240 / 60 sec (settings: CUSTOMER_API_RATE_LIMIT; 0 = band).
+    The view receives (request, profile, ...); customer = profile.customer.
+    Rate limit: `CUSTOMER_API_RATE_LIMIT` requests / `CUSTOMER_API_RATE_WINDOW` seconds per customer
+    (429 + `Retry-After`). Default 240 / 60 sec (setting: CUSTOMER_API_RATE_LIMIT; 0 = disabled).
     """
     def deco(view):
         @csrf_exempt
@@ -175,10 +175,10 @@ def customer_api(methods):
         def wrapper(request, *args, **kwargs):
             profile = _profile_from_request(request)
             if profile is None:
-                return _secure(_err('Dobara login karein', 401, code='auth'))
+                return _secure(_err('Please log in again.', 401, code='auth'))
             window = int(getattr(settings, 'CUSTOMER_API_RATE_WINDOW', 60) or 60)
             if _rate_hit(f'customer_api_rl:{profile.pk}', getattr(settings, 'CUSTOMER_API_RATE_LIMIT', 0), window):
-                resp = _err('Bohat zyada requests. Thori der ruk kar dobara try karein.', 429, code='rate_limited')
+                resp = _err('Too many requests. Please wait a moment and try again.', 429, code='rate_limited')
                 resp['Retry-After'] = str(window)
                 return _secure(resp)
             return _secure(_run_view(view, request, profile, *args, **kwargs))
@@ -187,11 +187,11 @@ def customer_api(methods):
 
 
 def customer_api_optional(methods):
-    """Guest bhi chalta hai (Phase C4: Home / areas / stores browse bina login).
+    """Guests are allowed too (Phase C4: Home / areas / stores can be browsed without login).
 
-    View ko (request, profile, ...) milta hai; guest ho to profile = None.
-    Token bheja gaya ho magar ghalat / expire ho to 401 (app customer ko guest bana kar dobara login ka kehti hai).
-    Rate limit: login wale customer par customer ke hisab se, guest par IP ke hisab se.
+    The view receives (request, profile, ...); for a guest, profile = None.
+    If a token is sent but is invalid / expired, return 401 (the app turns the customer into a guest and asks to log in again).
+    Rate limit: per customer for logged-in users, per IP for guests.
     """
     def deco(view):
         @csrf_exempt
@@ -203,12 +203,12 @@ def customer_api_optional(methods):
             if request.META.get('HTTP_AUTHORIZATION', '').strip():
                 profile = _profile_from_request(request)
                 if profile is None:
-                    return _secure(_err('Dobara login karein', 401, code='auth'))
+                    return _secure(_err('Please log in again.', 401, code='auth'))
             window = int(getattr(settings, 'CUSTOMER_API_RATE_WINDOW', 60) or 60)
             who = f'c{profile.pk}' if profile else f'ip{get_client_ip(request) or ""}'
             limit = getattr(settings, 'CUSTOMER_API_RATE_LIMIT', 0)
             if _rate_hit(f'customer_api_rl:{who}', limit, window):
-                resp = _err('Bohat zyada requests. Thori der ruk kar dobara try karein.', 429, code='rate_limited')
+                resp = _err('Too many requests. Please wait a moment and try again.', 429, code='rate_limited')
                 resp['Retry-After'] = str(window)
                 return _secure(resp)
             return _secure(_run_view(view, request, profile, *args, **kwargs))
@@ -217,12 +217,12 @@ def customer_api_optional(methods):
 
 
 def owned_order_or_404(profile, pk):
-    """Sirf is customer ka order; doosre customer ka order -> Http404 (aglay phases yehi use karein)."""
+    """Only this customer's order; another customer's order -> Http404 (later phases should use this)."""
     return get_object_or_404(SaleOrder, pk=pk, customer=profile.customer)
 
 
 def owned_address_or_404(profile, pk):
-    """Sirf is customer ka address; doosre ka -> Http404."""
+    """Only this customer's address; another customer's -> Http404."""
     return get_object_or_404(CustomerAddress, pk=pk, customer=profile.customer)
 
 
@@ -258,15 +258,15 @@ def _customer_json(profile):
     }
 
 
-# ---- order OTP ka "verified" nishan (checkout, Phase C8, yahin se check karega)
+# ---- order OTP "verified" flag (checkout, Phase C8, checks it from here)
 
 def order_otp_required(profile):
-    """Order ke liye OTP chahiye? (web wala hi rule: trusted customer ko nahi)"""
+    """Is an OTP needed for the order? (same rule as the web: not for trusted customers)"""
     return not profile.should_skip_order_otp()
 
 
 def is_order_verified(profile):
-    """OTP verify ho chuka hai (30 minute ke andar) ya customer trusted hai."""
+    """OTP has been verified (within 30 minutes) or the customer is trusted."""
     if not order_otp_required(profile):
         return True
     return bool(cache.get(f'customer_order_ok:{profile.pk}'))
@@ -289,15 +289,15 @@ def _mask_email(email):
 @require_http_methods(['POST'])
 @_no_store
 def api_register(request):
-    """Naya customer account (web `customer_register` wali validation). Kamyabi par token seedha milta hai."""
+    """New customer account (same validation as the web `customer_register`). On success the token is returned directly."""
     d = _data(request)
     ip = get_client_ip(request) or ''
     if _rate_hit(f'customer_register_ip:{ip}', getattr(settings, 'CUSTOMER_REGISTER_IP_LIMIT', 20), 3600):
-        return _err('Bohat zyada koshishen. Thori der baad dobara try karein.', 429, code='rate_limited')
+        return _err('Too many attempts. Please try again later.', 429, code='rate_limited')
 
     accept = d.get('accept_privacy')
     if accept not in (True, 'true', 'True', '1', 1, 'on'):
-        return _err('Account banane ke liye Privacy Policy qabool karein.', code='privacy')
+        return _err('Please accept the Privacy Policy to create an account.', code='privacy')
     full_name = _s(d, 'full_name', 100) or _s(d, 'name', 100)
     phone_raw = _s(d, 'phone', 20)
     email = _s(d, 'email', 100)
@@ -307,30 +307,30 @@ def api_register(request):
     confirm = d.get('confirm_password')
 
     if len(full_name) < 3:
-        return _err('Poora naam likhein', code='name')
+        return _err('Please enter your full name.', code='name')
     if not phone_raw or not is_valid_phone(phone_raw):
-        return _err('Sahi phone number likhein (03XXXXXXXXX)', code='phone')
+        return _err('Please enter a valid phone number (03XXXXXXXXX).', code='phone')
     if not email:
-        return _err('Email zaroori hai (OTP ke liye)', code='email')
+        return _err('Email is required (for OTP).', code='email')
     try:
         validate_email(email)
     except ValidationError:
-        return _err('Sahi email likhein', code='email')
+        return _err('Please enter a valid email address.', code='email')
     if not city:
-        return _err('Shehar likhein', code='city')
+        return _err('Please enter your city.', code='city')
     if len(address) < 10:
-        return _err('Poora address likhein', code='address')
+        return _err('Please enter your full address.', code='address')
     if confirm is not None and confirm != password:
-        return _err('Dono password aik jaise likhein', code='password')
+        return _err('The two passwords do not match.', code='password')
 
     phone = normalize_phone(phone_raw)
     errors = password_errors(password, (full_name, phone, email))
     if errors:
         return _err(errors[0], code='password')
     if Customer.objects.filter(contact_number=phone).exists():
-        return _err('Yeh phone pehle se registered hai. Login karein.', 409, code='phone_exists')
+        return _err('This phone number is already registered. Please log in.', 409, code='phone_exists')
     if User.objects.filter(email__iexact=email).exists():
-        return _err('Yeh email pehle se registered hai.', 409, code='email_exists')
+        return _err('This email is already registered.', 409, code='email_exists')
 
     try:
         with transaction.atomic():
@@ -352,11 +352,11 @@ def api_register(request):
                 address_line_1=address, city=city, is_default=True)
     except IntegrityError:
         logger.warning('customer api register integrity error', exc_info=True)
-        return _err('Yeh phone ya email pehle se registered hai.', 409, code='phone_exists')
+        return _err('This phone number or email is already registered.', 409, code='phone_exists')
 
     profile = CustomerProfile.objects.select_related('user', 'customer').get(pk=profile.pk)
     return JsonResponse({'ok': True, 'token': _make_token(profile), 'customer': _customer_json(profile),
-                         'message': f'Khush aamdeed {customer.name}!'}, status=201)
+                         'message': f'Welcome, {customer.name}!'}, status=201)
 
 
 @csrf_exempt
@@ -367,28 +367,28 @@ def api_login(request):
     phone_raw = _s(d, 'phone', 20)
     password = d.get('password') or ''
     if not phone_raw or not password or not isinstance(password, str):
-        return _err('Phone aur password dono likhein')
+        return _err('Please enter both phone number and password.')
     if not is_valid_phone(phone_raw):
-        return _err('Sahi phone number likhein (03XXXXXXXXX)', code='phone')
+        return _err('Please enter a valid phone number (03XXXXXXXXX).', code='phone')
 
     ip = get_client_ip(request) or ''
     if _rate_hit(f'customer_login_ip:{ip}', getattr(settings, 'CUSTOMER_LOGIN_IP_LIMIT', 60),
                  int(getattr(settings, 'CUSTOMER_LOGIN_IP_WINDOW', 300) or 300)):
-        return _err('Bohat zyada koshishen. Thori der baad dobara try karein.', 429, code='locked')
+        return _err('Too many attempts. Please try again later.', 429, code='locked')
     phone = normalize_phone(phone_raw)
     key = _login_key(phone, ip)
     if cache.get(key, 0) >= LOGIN_MAX_ATTEMPTS:
-        return _err('Bohat zyada koshishen. 10 minute baad dobara try karein.', 429, code='locked')
+        return _err('Too many attempts. Please try again in 10 minutes.', 429, code='locked')
 
     profile = (CustomerProfile.objects.select_related('user', 'customer')
                .filter(customer__contact_number=phone).first())
     user = profile.user if profile else None
     if user and (user.is_staff or user.is_superuser):
-        user = None                                   # admin account is raste se kabhi nahi
+        user = None                                   # admin accounts can never log in through this route
     authed = authenticate(request, username=user.username, password=password) if user else None
     if not authed:
         if user and not user.is_active and user.check_password(password):
-            return _err(BLOCKED_MSG, 403, code='blocked')   # sahi password, account band: koshish gini nahi jati
+            return _err(BLOCKED_MSG, 403, code='blocked')   # correct password but account disabled: the attempt is not counted
         cache.set(key, cache.get(key, 0) + 1, LOGIN_LOCK_SECONDS)
         return _err(BAD_LOGIN_MSG, 401, code='bad_login')
 
@@ -400,10 +400,10 @@ def api_login(request):
 
 @customer_api(['POST'])
 def api_logout(request, profile):
-    """Token stateless hai (app apna token mita deti hai). Is phone ka push token server se bhi hat jata hai,
-    taake logout ke baad is phone par customer ke alert na aayein.
+    """The token is stateless (the app deletes its own token). This phone's push token is also removed from the server,
+    so the customer's alerts stop arriving on this phone after logout.
 
-    Body (optional): {push_token}  (ya {token}). Sirf is customer ka apna token hatta hai.
+    Body (optional): {push_token}  (or {token}). Only this customer's own token is removed.
     """
     d = _data(request)
     tok = _s(d, 'push_token', 255) or _s(d, 'token', 255)
@@ -412,24 +412,24 @@ def api_logout(request, profile):
     return JsonResponse({'ok': True})
 
 
-MAX_PUSH_TOKENS = 5     # ek customer ke zyada se zyada itne phone
+MAX_PUSH_TOKENS = 5     # maximum number of phones per customer
 
 
 @customer_api(['POST'])
 def api_push_token(request, profile):
-    """App apna FCM token yahan register karti hai (login ke baad aur token badalne par).
+    """The app registers its FCM token here (after login and whenever the token changes).
 
-    Body: {token, platform?, device?}. Token ek hi customer ka hota hai: kisi aur customer ne isi phone par
-    login kiya to token naye customer ka ho jata hai (purane customer ko is phone par alert nahi jayega).
-    Dobara bhejne par sirf `updated_at` taza hota hai (naya row nahi). Ek customer ke 5 se zyada phone nahi:
-    sab se purane tokens khud hat jate hain.
+    Body: {token, platform?, device?}. A token belongs to one customer only: if another customer logs in on this
+    phone, the token moves to the new customer (the old customer will no longer get alerts on this phone).
+    Sending it again only refreshes `updated_at` (no new row). A customer can have at most 5 phones:
+    the oldest tokens are removed automatically.
     """
     d = _data(request)
     token = _s(d, 'token', 255)
     raw = d.get('token')
     if not isinstance(raw, str) or raw.strip() != token or not (20 <= len(token) <= 255) \
             or any(c.isspace() for c in token):
-        return _err('Push token ghalat hai.', code='bad_token')
+        return _err('Invalid push token.', code='bad_token')
     platform = _s(d, 'platform', 20) or 'android'
     defaults = {'customer': profile.customer, 'platform': platform}
     device = _s(d, 'device', 100)
@@ -453,51 +453,51 @@ def api_me(request, profile):
 
 @customer_api(['POST'])
 def api_otp_send(request, profile):
-    """Order verification OTP (web `send_order_otp` jaisa): email par jata hai. Trusted customer ko zaroorat nahi."""
+    """Order verification OTP (like the web `send_order_otp`): sent by email. Trusted customers do not need it."""
     customer = profile.customer
     phone = customer.contact_number
     if not phone:
-        return _err('Phone number nahi mila', code='no_phone')
+        return _err('Phone number not found.', code='no_phone')
     if not customer.email:
-        return _err('Pehle apne account mein email add karein.', code='email_required', requires_email=True)
+        return _err('Please add an email address to your account first.', code='email_required', requires_email=True)
     if not order_otp_required(profile):
-        return JsonResponse({'ok': True, 'skip_otp': True, 'message': 'Aap ko OTP ki zaroorat nahi.'})
+        return JsonResponse({'ok': True, 'skip_otp': True, 'message': 'You do not need an OTP.'})
 
     if not cache.add(f'customer_otp_cd:{profile.pk}', 1, OTP_RESEND_SECONDS):
-        return _err(f'{OTP_RESEND_SECONDS} second baad dobara mangwayein.', 429, code='wait',
+        return _err(f'Please wait {OTP_RESEND_SECONDS} seconds before requesting another code.', 429, code='wait',
                     resend_after=OTP_RESEND_SECONDS)
     try:
         otp = CustomerOTP.generate_otp(
             phone=phone, purpose='order', customer_name=customer.name, customer_email=customer.email,
             ip_address=get_client_ip(request), user_agent=request.META.get('HTTP_USER_AGENT', '')[:500])
-    except Exception as exc:          # 15 minute mein 3 se zyada request (model ki hadd) ya email ka masla
+    except Exception as exc:          # more than 3 requests in 15 minutes (model limit) or an email problem
         cache.delete(f'customer_otp_cd:{profile.pk}')
         logger.warning('customer api otp not sent (customer %s): %s', customer.pk, exc)
-        return _err('Bohat zyada OTP request. 15 minute baad dobara try karein.', 429, code='otp_limit')
+        return _err('Too many OTP requests. Please try again in 15 minutes.', 429, code='otp_limit')
 
     out = {'ok': True, 'skip_otp': False, 'email': _mask_email(customer.email),
            'expires_in': OTP_VALID_SECONDS, 'resend_after': OTP_RESEND_SECONDS}
     if otp.is_sent_to_customer:
-        out['message'] = f"OTP {out['email']} par bhej diya gaya hai."
+        out['message'] = f"OTP sent to {out['email']}."
         out['email_sent'] = True
     else:
-        out['message'] = 'OTP ban gaya magar email nahi gayi. Support se rabta karein.'
+        out['message'] = 'The OTP was created but the email could not be sent. Please contact support.'
         out['email_sent'] = False
     return JsonResponse(out)
 
 
 @customer_api(['POST'])
 def api_otp_verify(request, profile):
-    """OTP code check (web `verify_order_otp` ka logic: CustomerOTP.find_and_verify). Order auto-place nahi hota."""
+    """OTP code check (same logic as the web `verify_order_otp`: CustomerOTP.find_and_verify). The order is not placed automatically."""
     d = _data(request)
     code = _s(d, 'code', 6) or _s(d, 'otp_code', 6)
     if not (code.isdigit() and len(code) == 6):
-        return _err('6-digit OTP likhein', code='bad_code')
+        return _err('Please enter the 6-digit OTP.', code='bad_code')
     phone = profile.customer.contact_number
     if not phone:
-        return _err('Phone number nahi mila', code='no_phone')
+        return _err('Phone number not found.', code='no_phone')
     if _rate_hit(f'customer_otp_ver:{profile.pk}', 20, 3600):
-        return _err('Bohat zyada koshishen. Thori der baad dobara try karein.', 429, code='rate_limited')
+        return _err('Too many attempts. Please try again later.', 429, code='rate_limited')
 
     ok, _otp, msg = CustomerOTP.find_and_verify(phone=phone, code=code, purpose='order')
     if not ok:
@@ -514,18 +514,18 @@ def api_otp_verify(request, profile):
 @require_http_methods(['POST'])
 @_no_store
 def api_forgot_password(request):
-    """Step 1: phone -> code (WhatsApp/email). Jawab hamesha ek jaisa (phone registered ho ya na ho)."""
+    """Step 1: phone -> code (WhatsApp/email). The response is always the same (whether or not the phone is registered)."""
     d = _data(request)
     phone_raw = _s(d, 'phone', 20)
     if not phone_raw or not is_valid_phone(phone_raw):
-        return _err('Sahi phone number likhein (03XXXXXXXXX)', code='phone')
+        return _err('Please enter a valid phone number (03XXXXXXXXX).', code='phone')
     phone = normalize_phone(phone_raw)
     ip = get_client_ip(request) or ''
     if pr.too_many('fp_req_ip', ip, pr.REQ_PER_IP):
-        return _err('Bohat zyada koshishen. Thori der baad dobara try karein.', 429, code='rate_limited')
+        return _err('Too many attempts. Please try again later.', 429, code='rate_limited')
     pr.bump(f'fp_req_ip:{ip}')
 
-    account = pr.find_account(phone, ('customer',))      # sirf customer account (vendor ka number nahi)
+    account = pr.find_account(phone, ('customer',))      # customer accounts only (not vendor numbers)
     if account:
         pr.request_code(account, ip, request.META.get('HTTP_USER_AGENT', ''))
     return JsonResponse({'ok': True, 'message': GENERIC_RESET_MSG, 'resend_after': OTP_RESEND_SECONDS})
@@ -535,15 +535,15 @@ def api_forgot_password(request):
 @require_http_methods(['POST'])
 @_no_store
 def api_reset_password(request):
-    """Step 2: phone + 6-digit code + naya password. Kamyabi par purane saare token band."""
+    """Step 2: phone + 6-digit code + new password. On success all old tokens stop working."""
     d = _data(request)
     phone_raw = _s(d, 'phone', 20)
     if not phone_raw or not is_valid_phone(phone_raw):
-        return _err('Sahi phone number likhein (03XXXXXXXXX)', code='phone')
+        return _err('Please enter a valid phone number (03XXXXXXXXX).', code='phone')
     phone = normalize_phone(phone_raw)
     ip = get_client_ip(request) or ''
     if pr.too_many('fp_ver_ip', ip, pr.VERIFY_PER_IP):
-        return _err('Bohat zyada koshishen. Thori der baad dobara try karein.', 429, code='rate_limited')
+        return _err('Too many attempts. Please try again later.', 429, code='rate_limited')
     pr.bump(f'fp_ver_ip:{ip}')
 
     password = d.get('password') if isinstance(d.get('password'), str) else ''
@@ -551,11 +551,11 @@ def api_reset_password(request):
     confirm = confirm if isinstance(confirm, str) else password
     account = pr.find_account(phone, ('customer',))
     if not account:
-        return _err('Code ghalat ya expire ho chuka hai.', 400, code='bad_code')
+        return _err('The code is incorrect or has expired.', 400, code='bad_code')
     ok, msg = pr.complete_reset(account, _s(d, 'code', 6), password, confirm, ip)
     if not ok:
         return _err(msg, 400, code='bad_code')
-    try:        # purane token band hue: un phones par push bhi band (app dobara login par naya token degi)
+    try:        # old tokens are now invalid: stop push on those phones too (the app sends a new token after logging in again)
         CustomerPushToken.objects.filter(customer__portal_profile__user=account.user).delete()
     except Exception:
         logger.warning('customer api reset: push token cleanup failed', exc_info=True)

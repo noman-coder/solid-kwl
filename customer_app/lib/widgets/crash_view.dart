@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// Koi widget build mein toot jaye to red/kali screen ke bajaye saaf, chhota message
-/// (release mein Flutter ka default kharab dikhta hai). Poori app tab bhi chalti rehti hai.
+/// If a widget fails while building, show a clean, short message instead of the red/black screen
+/// (in release, Flutter's default looks bad). The rest of the app keeps running.
 class CrashView extends StatelessWidget {
   const CrashView({super.key});
 
@@ -16,12 +16,12 @@ class CrashView extends StatelessWidget {
         children: [
           Icon(Icons.error_outline_rounded, size: 40, color: Colors.black38),
           SizedBox(height: 8),
-          Text('Yeh hissa nahi khul saka',
+          Text('This section could not be opened',
               textAlign: TextAlign.center,
               style: TextStyle(
                   fontSize: 15, fontWeight: FontWeight.w800, color: Colors.black87, decoration: TextDecoration.none)),
           SizedBox(height: 4),
-          Text('Peeche ja kar dobara koshish karein.',
+          Text('Go back and try again.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: Colors.black54, decoration: TextDecoration.none)),
         ],

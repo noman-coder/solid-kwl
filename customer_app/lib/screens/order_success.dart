@@ -7,9 +7,9 @@ import '../theme.dart';
 import '../utils.dart';
 import '../widgets/content_width.dart';
 
-/// Phase C8-B: order ban gaya. Order number, andaza waqt, rakam, payment ka paigham.
-/// "Track karein" Orders tab kholta hai (order ki list / status; live map Phase C10 mein judega).
-/// `duplicate` true ho (wahi order dobara) to bhi yahi screen: ek hi order dikhta hai.
+/// Phase C8-B: order placed. Order number, estimated time, amount, payment message.
+/// "Track order" opens the Orders tab (order list / status; the live map joins in Phase C10).
+/// If `duplicate` is true (the same order again) this same screen is shown: only one order appears.
 class OrderSuccessScreen extends StatelessWidget {
   final PlaceResult result;
   const OrderSuccessScreen({super.key, required this.result});
@@ -53,14 +53,14 @@ class OrderSuccessScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 18),
-                    const Text('Order mil gaya!',
+                    const Text('Order received!',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: kInk)),
                     const SizedBox(height: 6),
                     Text(
                       result.duplicate
-                          ? 'Yeh order pehle hi ho chuka tha. Dobara nahi bana.'
-                          : (o.storeName.isEmpty ? 'Shukriya!' : '${o.storeName} ko aap ka order bhej diya gaya.'),
+                          ? 'This order had already been placed. It was not created again.'
+                          : (o.storeName.isEmpty ? 'Thank you!' : 'Your order has been sent to ${o.storeName}.'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: kMuted),
                     ),
@@ -84,7 +84,7 @@ class OrderSuccessScreen extends StatelessWidget {
                                   tooltip: 'Copy',
                                   onPressed: () {
                                     Clipboard.setData(ClipboardData(text: o.orderNo));
-                                    AppScope.read(context).say('Order number copy ho gaya.');
+                                    AppScope.read(context).say('Order number copied.');
                                   },
                                   icon: const Icon(Icons.copy_rounded, size: 18, color: kOrange),
                                 ),
@@ -92,12 +92,12 @@ class OrderSuccessScreen extends StatelessWidget {
                             ),
                             const Divider(height: 18),
                             _Line('Items', '${o.itemsCount}'),
-                            if (o.eta.isNotEmpty) _Line('Andaza waqt', o.eta),
+                            if (o.eta.isNotEmpty) _Line('Estimated time', o.eta),
                             _Line('Payment', online ? o.paymentMethod : 'Cash on Delivery'),
                             if (o.discount > 0) _Line('Coupon ${o.couponCode}', '- ${rs(o.discount)}', color: kGreen),
                             _Line('Delivery', o.deliveryFee <= 0 ? 'Free' : rs(o.deliveryFee)),
                             const Divider(height: 18),
-                            _Line('Kul rakam', rs(o.total), big: true),
+                            _Line('Total', rs(o.total), big: true),
                           ],
                         ),
                       ),
@@ -111,7 +111,7 @@ class OrderSuccessScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: const Text(
-                          'Payment company ke number par bhej dein. Store aap ke order ko confirm karega.',
+                          'Send the payment to the company number. The store will confirm your order.',
                           style: TextStyle(color: kOrangeDark, fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -120,12 +120,12 @@ class OrderSuccessScreen extends StatelessWidget {
                     FilledButton.icon(
                       onPressed: () => _goTab(context, 3),
                       icon: const Icon(Icons.local_shipping_outlined),
-                      label: const Text('Track karein'),
+                      label: const Text('Track order'),
                     ),
                     const SizedBox(height: 10),
                     OutlinedButton(
                       onPressed: () => _goTab(context, 0),
-                      child: const Text('Shopping jari rakhein'),
+                      child: const Text('Continue shopping'),
                     ),
                   ],
                 ),

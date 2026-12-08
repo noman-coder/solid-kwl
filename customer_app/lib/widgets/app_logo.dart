@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// App ka icon (gol kone), login / splash par.
+/// The app icon (rounded corners), shown on login / splash.
 class AppLogo extends StatelessWidget {
   final double size;
   const AppLogo({super.key, this.size = 96});

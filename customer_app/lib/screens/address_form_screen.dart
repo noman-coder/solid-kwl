@@ -8,9 +8,9 @@ import '../widgets/busy_button.dart';
 import '../widgets/content_width.dart';
 import '../widgets/notice_card.dart';
 
-/// Phase C15: naya address ya purana badlo. Kamyab hone par `AddressListData` ke saath pop hota hai.
+/// Phase C15: add a new address or edit an existing one. On success it pops with `AddressListData`.
 class AddressFormScreen extends StatefulWidget {
-  final SavedAddress? address; // null = naya
+  final SavedAddress? address; // null = new
   final String defaultName;
   final String defaultPhone;
   const AddressFormScreen({super.key, this.address, this.defaultName = '', this.defaultPhone = ''});
@@ -64,13 +64,13 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
       });
 
   Future<void> _save() async {
-    if (_name.text.trim().length < 3) return _fail('name', 'Poora naam likhein.');
-    if (!isValidPhone(_phone.text)) return _fail('phone', 'Sahi phone number likhein (03XXXXXXXXX).');
+    if (_name.text.trim().length < 3) return _fail('name', 'Enter the full name.');
+    if (!isValidPhone(_phone.text)) return _fail('phone', 'Enter a valid phone number (03XXXXXXXXX).');
     if (_alt.text.trim().isNotEmpty && !isValidPhone(_alt.text)) {
-      return _fail('alternate_phone', 'Doosra phone number sahi likhein.');
+      return _fail('alternate_phone', 'Enter a valid alternate phone number.');
     }
-    if (_line1.text.trim().length < 5) return _fail('address', 'Poora address likhein (ghar / gali / mohalla).');
-    if (_city.text.trim().isEmpty) return _fail('city', 'Shehar likhein.');
+    if (_line1.text.trim().length < 5) return _fail('address', 'Enter the full address (house / street / area).');
+    if (_city.text.trim().isEmpty) return _fail('city', 'Enter the city.');
     setState(() {
       _busy = true;
       _error = null;
@@ -112,7 +112,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
     const fieldGap = SizedBox(height: 12);
     final shown = const ['name', 'phone', 'alternate_phone', 'address', 'city', 'postal_code'];
     return Scaffold(
-      appBar: AppBar(title: Text(_editing ? 'Address badlein' : 'Naya address')),
+      appBar: AppBar(title: Text(_editing ? 'Edit address' : 'New address')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
@@ -124,7 +124,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
                   Wrap(
                     spacing: 8,
                     children: [
-                      for (final t in const [['home', 'Ghar'], ['office', 'Office'], ['other', 'Doosra']])
+                      for (final t in const [['home', 'Home'], ['office', 'Office'], ['other', 'Other']])
                         ChoiceChip(
                           label: Text(t[1]),
                           selected: _type == t[0],
@@ -138,7 +138,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
                     controller: _name,
                     textCapitalization: TextCapitalization.words,
                     maxLength: 100,
-                    decoration: _dec('Wasool karne wale ka naam', 'name', Icons.person_outline),
+                    decoration: _dec('Recipient name', 'name', Icons.person_outline),
                   ),
                   fieldGap,
                   TextField(
@@ -152,7 +152,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
                     controller: _alt,
                     keyboardType: TextInputType.phone,
                     maxLength: 20,
-                    decoration: _dec('Doosra phone (zaroori nahi)', 'alternate_phone', Icons.phone_forwarded_outlined),
+                    decoration: _dec('Alternate phone (optional)', 'alternate_phone', Icons.phone_forwarded_outlined),
                   ),
                   fieldGap,
                   TextField(
@@ -160,29 +160,29 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
                     textCapitalization: TextCapitalization.sentences,
                     maxLines: 2,
                     maxLength: 250,
-                    decoration: _dec('Address (ghar no, gali, mohalla)', 'address', Icons.home_outlined),
+                    decoration: _dec('Address (house no., street, area)', 'address', Icons.home_outlined),
                   ),
                   fieldGap,
                   TextField(
                     controller: _city,
                     textCapitalization: TextCapitalization.words,
                     maxLength: 80,
-                    decoration: _dec('Shehar', 'city', Icons.location_city_outlined),
+                    decoration: _dec('City', 'city', Icons.location_city_outlined),
                   ),
                   fieldGap,
                   TextField(
                     controller: _postal,
                     keyboardType: TextInputType.number,
                     maxLength: 10,
-                    decoration: _dec('Postal code (zaroori nahi)', 'postal_code', Icons.markunread_mailbox_outlined),
+                    decoration: _dec('Postal code (optional)', 'postal_code', Icons.markunread_mailbox_outlined),
                   ),
                   fieldGap,
                   TextField(
                     controller: _landmark,
                     maxLength: 150,
                     decoration: const InputDecoration(
-                      labelText: 'Nishani (zaroori nahi)',
-                      hintText: 'Masjid / dukaan ke saath',
+                      labelText: 'Landmark (optional)',
+                      hintText: 'Near a mosque / shop',
                       prefixIcon: Icon(Icons.flag_outlined),
                       counterText: '',
                     ),
@@ -190,8 +190,8 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     activeColor: kOrange,
-                    title: const Text('Default address banayein'),
-                    subtitle: const Text('Checkout mein pehle yehi dikhega'),
+                    title: const Text('Make default address'),
+                    subtitle: const Text('It will be shown first at checkout'),
                     value: _default,
                     onChanged: (widget.address?.isDefault ?? false) ? null : (v) => setState(() => _default = v),
                   ),
@@ -199,7 +199,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
                     NoticeCard(level: NoticeLevel.error, text: _error!),
                     const SizedBox(height: 12),
                   ],
-                  BusyButton(label: 'Save karein', busy: _busy, onPressed: _save, icon: Icons.check_rounded),
+                  BusyButton(label: 'Save', busy: _busy, onPressed: _save, icon: Icons.check_rounded),
                 ],
               ),
             ),

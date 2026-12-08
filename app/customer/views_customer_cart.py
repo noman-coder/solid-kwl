@@ -1,37 +1,42 @@
 """
-Customer Android app ki JSON API - Phase C7: Cart.
+JSON API for the Customer Android app - Phase C7: Cart.
 
-Endpoints (sab `api/customer/...`):
-    GET  cart/           login customer ka cart (qeemat / stock taza dekh kar)
-    GET  cart/count/     sirf ginti (tab ke badge ke liye, bohat halka)
+Endpoints (all under `api/customer/...`):
+    GET  cart/           the logged-in customer's cart (with fresh prices / stock)
+    GET  cart/count/     item count only (for the tab badge, very light)
     POST cart/add/       {product_id, quantity=1, area?, replace_cart?}
-    POST cart/update/    {product_id, quantity}      (quantity 0 = hata do)
+    POST cart/update/    {product_id, quantity}      (quantity 0 = remove)
     POST cart/remove/    {product_id}
-    POST cart/clear/     poora cart khali
-    POST cart/ack/       "qeemat badal gayi" alert dekh liya
-    POST cart/merge/     {items: [{product_id, quantity}]}  guest ka local cart login ke baad server cart mein jode
-    POST cart/preview/   {items: [...]}  guest ka cart (bina login): qeemat/total/warning wapas, kuch save nahi hota
+    POST cart/clear/     empty the whole cart
+    POST cart/ack/       "price changed" alert has been seen
+    POST cart/merge/     {items: [{product_id, quantity}]}  add the guest's local cart to the server cart after login
+    POST cart/preview/   {items: [...]}  guest cart (no login): returns prices / total / warnings, nothing is saved
 
-Logic naya nahi likha, web ka hi reuse hai:
+No new logic was written; the web logic is reused:
     views_customer_portal : calculate_cart_data (subtotal / delivery / total / store rules), get_product_final_price
-    store_orders          : cart_store_id (ek waqt mein ek store), cart_store_rules (fee, min order, open/closed),
-                            validate_cart_for_order (checkout se pehle wala paigham)
-    offers                : overlay (offer qeemat)
-    views_customer_home   : _product_json (naam, tasveer, qeemat, purani qeemat, store), _with_stock
-    views_customer_products: _live_catalog (sirf live products)
+    store_orders          : cart_store_id (one store at a time), cart_store_rules (fee, min order, open/closed),
+                            validate_cart_for_order (the message shown before checkout)
+    offers                : overlay (offer price)
+    views_customer_home   : _product_json (name, image, price, old price, store), _with_stock
+    views_customer_products: _live_catalog (live products only)
 
 Rules:
-- Cart ek nayi table CustomerCart mein (web ka cart session mein hota hai, app ke paas session nahi). Format web jaisa hi.
-- Customer sirf apna cart dekhe / badle (profile.customer). Doosre ka cart kabhi nahi.
-- Ek waqt mein ek hi store (web jaisa). Doosre store ka maal add ho to 409 `cart_conflict`; `replace_cart=true` se purana cart saaf.
-- Stock check har add / update par (qty barhane par). Web jaisi hadd: ek item max 1000.
-- Qeemat badal jaye (batch / discount / offer) to cart naye dam par aata hai, item par `price_changed` + `price_was`
-  (customer `cart/ack/` ya qty badalne tak). Total hamesha naye dam par.
-- Band / hata hua / rejected product: line `issue` ke sath aati hai (total mein nahi jodi jati), customer khud hata sakta hai.
-  `can_checkout` sirf tab true jab koi issue na ho, store khula ho aur minimum order poora ho (Phase C8 isi par chalegi).
-- Cart ki tabdeeli (add / update / remove / merge) cart ki row par select_for_update + transaction.atomic mein
-  (do phone / do tap ek doosre ka kaam na mitayein).
-- Migration 0066: sirf nayi table CustomerCart (additive).
+- The cart lives in a new table, CustomerCart (the web cart lives in the session; the app has no session).
+  The format is the same as the web cart.
+- A customer sees / changes only their own cart (profile.customer). Never someone else's cart.
+- One store at a time (same as web). Adding items from another store returns 409 `cart_conflict`;
+  `replace_cart=true` clears the old cart.
+- Stock is checked on every add / update (when the quantity goes up). Same limit as web: max 1000 per item.
+- If a price changes (batch / discount / offer), the cart is returned at the new price, and the item gets
+  `price_changed` + `price_was` (until the customer calls `cart/ack/` or changes the quantity).
+  The total is always at the new price.
+- Closed / removed / rejected product: the line comes back with an `issue` (it is not added to the total), and the
+  customer can remove it themselves.
+  `can_checkout` is true only when there is no issue, the store is open and the minimum order is met
+  (Phase C8 builds on this).
+- Cart changes (add / update / remove / merge) run on the cart row with select_for_update + transaction.atomic
+  (two phones / two taps must not undo each other's work).
+- Migration 0066: only the new CustomerCart table (additive).
 """
 import logging
 from decimal import Decimal
@@ -50,19 +55,19 @@ from .views_stores import CURRENCY, store_serves_area
 
 logger = logging.getLogger(__name__)
 
-MAX_QTY = 1000            # web add_to_cart jitni hadd
-MAX_LINES = 100           # ek cart mein alag alag items ki hadd (misuse se bachao)
+MAX_QTY = 1000            # same limit as web add_to_cart
+MAX_LINES = 100           # max distinct items in one cart (protects against misuse)
 ZERO = Decimal('0.00')
 CENT = Decimal('0.01')
 
 ISSUE_TEXT = {
-    'unavailable': 'Yeh product ab available nahi. Hata dein.',
-    'out_of_stock': 'Stock khatam ho gaya hai.',
-    'store_closed': 'Store abhi band hai.',
+    'unavailable': 'This product is no longer available. Please remove it.',
+    'out_of_stock': 'This item is out of stock.',
+    'store_closed': 'This store is currently closed.',
 }
 
 
-# ---------------------------------------------------------------- chhote helpers
+# ---------------------------------------------------------------- small helpers
 
 def _money(v):
     try:
@@ -72,7 +77,7 @@ def _money(v):
 
 
 def _int(v, default=None):
-    """Sirf asli integer (bool / float string / khali nahi). Ghalat ho to default."""
+    """Real integers only (not bool / float string / empty). Returns default if invalid."""
     if isinstance(v, bool):
         return default
     try:
@@ -84,7 +89,7 @@ def _int(v, default=None):
 
 
 def _load_products(ids):
-    """{product_id: Product} - sirf live (active + approved + store approved), stock + offer ke sath."""
+    """{product_id: Product} - live only (active + approved + store approved), with stock + offer."""
     ids = [i for i in ids if i]
     if not ids:
         return {}
@@ -105,7 +110,7 @@ def _is_open(p):
 
 
 def _item_for(p, qty):
-    """Cart (session jaisa) ki ek entry."""
+    """One cart entry (session-style)."""
     return {
         'product_id': p.pk,
         'name': p.name,
@@ -122,7 +127,7 @@ def _get_cart(customer):
 
 
 def _clean_items(raw):
-    """Server mein save cart ka dict: sirf theek shakal wali entries."""
+    """Dict of the cart saved on the server: only well-formed entries."""
     out = {}
     if not isinstance(raw, dict):
         return out
@@ -137,13 +142,13 @@ def _clean_items(raw):
     return out
 
 
-# ---------------------------------------------------------------- cart ka jawab (qeemat / stock taza)
+# ---------------------------------------------------------------- cart response (fresh price / stock)
 
 def build_cart(items, customer=None):
-    """(payload, new_items). `items` web-session jaisa dict. Qeemat naye sire se (web jaisi) lagti hai.
+    """(payload, new_items). `items` is a web-session-style dict. Prices are recalculated (same as web).
 
-    new_items: items jin mein taza qeemat / naam / `price_was` lagi hai (caller chahe to save kare).
-    Phase C8 checkout isi ko dobara use karega (payload['can_checkout'], payload['checkout_message']).
+    new_items: items with the fresh price / name / `price_was` applied (the caller may save them).
+    Phase C8 checkout reuses this (payload['can_checkout'], payload['checkout_message']).
     """
     items = _clean_items(items)
     products = _load_products([_int(it.get('product_id')) for it in items.values()])
@@ -163,7 +168,7 @@ def build_cart(items, customer=None):
         count += qty
 
         if p is None:
-            # hata hua / inactive / rejected / store approved nahi: dikhao magar total mein na jodo
+            # removed / inactive / rejected / store not approved: show it but do not add it to the total
             new_items[key] = dict(it)
             lines.append({
                 'product_id': pid, 'name': it.get('name') or 'Product', 'image': it.get('image'), 'unit': '',
@@ -185,7 +190,7 @@ def build_cart(items, customer=None):
                    'vendor_id': p.vendor_id or 0})
         was = it.get('price_was')
         if abs(final - stored_price) >= CENT and stored_price > 0:
-            ni['price_was'] = float(stored_price)       # qeemat abhi badli: alert
+            ni['price_was'] = float(stored_price)       # price just changed: alert
             was = ni['price_was']
         new_items[key] = ni
 
@@ -196,7 +201,7 @@ def build_cart(items, customer=None):
         elif stock <= 0:
             issue, issue_msg = 'out_of_stock', ISSUE_TEXT['out_of_stock']
         elif qty > stock:
-            issue, issue_msg = 'low_stock', f'Sirf {stock} bache hain. Quantity kam karein.'
+            issue, issue_msg = 'low_stock', f'Only {stock} left. Please reduce the quantity.'
         if issue:
             has_issues = True
         changed = bool(was)
@@ -244,9 +249,9 @@ def build_cart(items, customer=None):
     if calc_cart:
         message = store_orders.validate_cart_for_order(calc_cart, subtotal) or ''
     notices = []
-    issue_notice = 'Kuch items abhi order nahi ho sakte. Un ko theek ya hata dein.'
+    issue_notice = 'Some items cannot be ordered right now. Please fix or remove them.'
     if price_changed:
-        notices.append('Kuch items ki qeemat badal gayi hai. Naya total dekh lein.')
+        notices.append('The price of some items has changed. Please check the new total.')
     if has_issues:
         notices.append(issue_notice)
     can_checkout = bool(calc_cart) and not has_issues and not message
@@ -286,7 +291,7 @@ def _reply(payload, message='', status=200, **extra):
 
 
 def _synced(customer):
-    """Cart load karo; qeemat badli ho to naya dam save (row lock ke sath) aur taza payload do."""
+    """Load the cart; if a price changed, save the new price (with a row lock) and return a fresh payload."""
     cart = _get_cart(customer)
     payload, new_items = build_cart(cart.items, customer)
     if new_items != _clean_items(cart.items):
@@ -299,7 +304,7 @@ def _synced(customer):
 
 
 def _locked_cart(customer):
-    """transaction.atomic ke andar chalayein: is customer ke cart ki row lock."""
+    """Call inside transaction.atomic: locks this customer's cart row."""
     cart = _get_cart(customer)
     return CustomerCart.objects.select_for_update().get(pk=cart.pk)
 
@@ -312,7 +317,7 @@ def _save(cart, items, customer):
 
 
 def _area_for(request, profile, body):
-    """Area: body mein 'area' ho (khali = sab) to wohi, warna C4 wala resolve_area (default address)."""
+    """Area: use the body's 'area' if present (empty = all), otherwise the C4 resolve_area (default address)."""
     if isinstance(body, dict) and 'area' in body:
         return _clean_area(body.get('area'))
     if hasattr(body, 'get') and body.get('area') is not None:
@@ -322,7 +327,7 @@ def _area_for(request, profile, body):
 
 
 def _read_qty_items(raw):
-    """Body ki `items` list -> [(product_id, qty)] (duplicate jama, hadd ke andar). Ghalat shakal par None."""
+    """Body `items` list -> [(product_id, qty)] (duplicates summed, within limits). Returns None if malformed."""
     if not isinstance(raw, list) or len(raw) > MAX_LINES * 2:
         return None
     merged = {}
@@ -359,26 +364,26 @@ def api_cart_add(request, profile):
     body = _data(request)
     pid = _int(body.get('product_id'))
     if not pid or pid < 1:
-        return _err('Product theek nahi.', 400, code='bad_product')
-    qty = _int(body.get('quantity', 1))             # na bheja to 1; ghalat (abc, 1.5) to error
+        return _err('Invalid product.', 400, code='bad_product')
+    qty = _int(body.get('quantity', 1))             # defaults to 1 if not sent; invalid (abc, 1.5) is an error
     if qty is None or qty < 1:
-        return _err('Quantity kam az kam 1 honi chahiye.', 400, code='bad_qty')
+        return _err('Quantity must be at least 1.', 400, code='bad_qty')
     if qty > MAX_QTY:
-        return _err(f'Quantity bohat zyada hai (zyada se zyada {MAX_QTY}).', 400, code='bad_qty')
+        return _err(f'Quantity is too high (maximum {MAX_QTY}).', 400, code='bad_qty')
     replace = str(body.get('replace_cart', '')).lower() in ('1', 'true', 'yes')
 
     product = _load_products([pid]).get(pid)
     if product is None:
-        return _err('Yeh product nahi mila.', 404, code='not_found')
+        return _err('Product not found.', 404, code='not_found')
     vp = product.vendor.portal_profile
     if not vp.is_open_now:
-        return _err(f'{vp.business_name} abhi band hai, baad mein order karein.', 409, code='store_closed')
+        return _err(f'{vp.business_name} is currently closed. Please order later.', 409, code='store_closed')
     area = _area_for(request, profile, body)
     if area and not store_serves_area(vp.city, area, vp.delivery_areas):
-        return _err(f'{vp.business_name} {area} mein deliver nahi karta.', 409, code='not_served')
+        return _err(f'{vp.business_name} does not deliver to {area}.', 409, code='not_served')
     stock = _stock_of(product)
     if stock <= 0:
-        return _err('Yeh product abhi available nahi (stock khatam).', 409, code='out_of_stock')
+        return _err('This product is not available right now (out of stock).', 409, code='out_of_stock')
 
     with transaction.atomic():
         cart = _locked_cart(profile.customer)
@@ -389,8 +394,8 @@ def api_cart_add(request, profile):
         if items and current is not None and current != new_store:
             if not replace:
                 cur_name, new_name = store_orders.store_name(current), store_orders.store_name(new_store)
-                return _err(f'Aap ke cart mein "{cur_name}" ka maal hai. Purana cart khali karke "{new_name}" '
-                            f'ka maal lein?', 409, code='cart_conflict', current_store=cur_name, new_store=new_name)
+                return _err(f'Your cart has items from "{cur_name}". Clear it and add items from "{new_name}" '
+                            f'instead?', 409, code='cart_conflict', current_store=cur_name, new_store=new_name)
             items = {}
 
         key = str(pid)
@@ -398,15 +403,15 @@ def api_cart_add(request, profile):
         new_qty = existing + qty
         if new_qty > stock:
             left = max(stock - existing, 0)
-            msg = (f'Sirf {stock} units available hain.' if not existing else
-                   f'Sirf {stock} units available hain (cart mein {existing} hain).')
+            msg = (f'Only {stock} units available.' if not existing else
+                   f'Only {stock} units available ({existing} already in your cart).')
             return _err(msg, 409, code='stock', max_qty=stock, in_cart=existing, can_add_more=left)
         if key not in items and len(items) >= MAX_LINES:
-            return _err('Cart mein is se zyada alag items nahi aa sakte.', 400, code='cart_full')
+            return _err('Your cart cannot hold more distinct items.', 400, code='cart_full')
 
         items[key] = _item_for(product, new_qty)
         payload = _save(cart, items, profile.customer)
-    return _reply(payload, f'{product.name} cart mein add ho gaya.', added={'product_id': pid, 'quantity': qty})
+    return _reply(payload, f'{product.name} added to cart.', added={'product_id': pid, 'quantity': qty})
 
 
 # ---------------------------------------------------------------- POST cart/update/ , remove/ , clear/ , ack/
@@ -417,31 +422,31 @@ def api_cart_update(request, profile):
     pid = _int(body.get('product_id'))
     qty = _int(body.get('quantity'))
     if not pid or pid < 1:
-        return _err('Product theek nahi.', 400, code='bad_product')
+        return _err('Invalid product.', 400, code='bad_product')
     if qty is None or qty < 0:
-        return _err('Quantity theek nahi.', 400, code='bad_qty')
+        return _err('Invalid quantity.', 400, code='bad_qty')
     if qty > MAX_QTY:
-        return _err(f'Quantity bohat zyada hai (zyada se zyada {MAX_QTY}).', 400, code='bad_qty')
+        return _err(f'Quantity is too high (maximum {MAX_QTY}).', 400, code='bad_qty')
 
     with transaction.atomic():
         cart = _locked_cart(profile.customer)
         items = _clean_items(cart.items)
         key = str(pid)
         if key not in items:
-            return _err('Yeh item aap ke cart mein nahi hai.', 404, code='not_in_cart')
+            return _err('This item is not in your cart.', 404, code='not_in_cart')
         if qty == 0:
             del items[key]
             return _reply(_save(cart, items, profile.customer))
         current = _int(items[key].get('quantity'), 0)
         product = _load_products([pid]).get(pid)
-        if qty > current:               # barhane par hi stock dekhte hain (kam karna hamesha ho sakta hai)
+        if qty > current:               # stock is checked only when increasing (decreasing is always allowed)
             if product is None:
-                return _err('Yeh product ab available nahi. Hata dein.', 409, code='unavailable')
+                return _err('This product is no longer available. Please remove it.', 409, code='unavailable')
             stock = _stock_of(product)
             if qty > stock:
-                return _err(f'Sirf {stock} units available hain.', 409, code='stock', max_qty=stock, in_cart=current)
+                return _err(f'Only {stock} units available.', 409, code='stock', max_qty=stock, in_cart=current)
         if product is not None:
-            items[key] = _item_for(product, qty)        # taza qeemat, price_was saaf
+            items[key] = _item_for(product, qty)        # fresh price, price_was cleared
         else:
             items[key]['quantity'] = qty
             items[key].pop('price_was', None)
@@ -453,11 +458,11 @@ def api_cart_remove(request, profile):
     body = _data(request)
     pid = _int(body.get('product_id'))
     if not pid or pid < 1:
-        return _err('Product theek nahi.', 400, code='bad_product')
+        return _err('Invalid product.', 400, code='bad_product')
     with transaction.atomic():
         cart = _locked_cart(profile.customer)
         items = _clean_items(cart.items)
-        items.pop(str(pid), None)       # pehle se na ho to bhi theek (dobara tap par error nahi)
+        items.pop(str(pid), None)       # fine even if it is not there (no error on a repeated tap)
         return _reply(_save(cart, items, profile.customer))
 
 
@@ -470,7 +475,7 @@ def api_cart_clear(request, profile):
 
 @customer_api(['POST'])
 def api_cart_ack(request, profile):
-    """Customer ne 'qeemat badal gayi' alert dekh liya: price_was saaf."""
+    """The customer has seen the 'price changed' alert: clear price_was."""
     with transaction.atomic():
         cart = _locked_cart(profile.customer)
         items = _clean_items(cart.items)
@@ -483,16 +488,16 @@ def api_cart_ack(request, profile):
 
 @customer_api(['POST'])
 def api_cart_merge(request, profile):
-    """Guest ka local cart login ke baad server cart mein.
+    """Merge the guest's local cart into the server cart after login.
 
-    - Server cart mein jo pehle se hai wahi store rehta hai; doosre store ka guest maal chhoot jata hai (`skipped`).
-    - Same product dono mein ho to bari quantity (dobara bhejne par double nahi hoti), stock se zyada nahi.
-    - Khatam / hata hua product chhoot jata hai (`skipped`).
+    - The store already in the server cart stays; guest items from another store are dropped (`skipped`).
+    - If the same product is in both, the larger quantity wins (resending does not double it), capped at stock.
+    - Out-of-stock / removed products are dropped (`skipped`).
     """
     body = _data(request)
     wanted = _read_qty_items(body.get('items'))
     if wanted is None:
-        return _err('Cart ki list theek nahi.', 400, code='bad_items')
+        return _err('Invalid cart list.', 400, code='bad_items')
 
     products = _load_products([pid for pid, _q in wanted])
     skipped = []
@@ -527,19 +532,19 @@ def api_cart_merge(request, profile):
 
     msg = ''
     if skipped:
-        msg = 'Kuch items cart mein nahi aa sake (khatam ya doosre store ke).'
+        msg = 'Some items could not be added to your cart (out of stock or from another store).'
     return _reply(payload, msg, merged=merged, skipped=skipped)
 
 
-# ---------------------------------------------------------------- POST cart/preview/ (guest bhi)
+# ---------------------------------------------------------------- POST cart/preview/ (guests too)
 
 @customer_api_optional(['POST'])
 def api_cart_preview(request, profile):
-    """Guest ka local cart dikhane ke liye: qeemat, total, warning. Kuch save nahi hota."""
+    """Shows the guest's local cart: prices, total, warnings. Nothing is saved."""
     body = _data(request)
     wanted = _read_qty_items(body.get('items'))
     if wanted is None:
-        return _err('Cart ki list theek nahi.', 400, code='bad_items')
+        return _err('Invalid cart list.', 400, code='bad_items')
 
     products = _load_products([pid for pid, _q in wanted])
     items = {}

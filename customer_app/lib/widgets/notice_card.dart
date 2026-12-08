@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 enum NoticeLevel { info, warn, error, success }
 
-/// Error / warning / info / kamyabi ka rangeen card (ghalat password, net masla, code bhej diya...).
+/// Colored card for error / warning / info / success (wrong password, network problem, code sent...).
 class NoticeCard extends StatelessWidget {
   final NoticeLevel level;
   final String text;

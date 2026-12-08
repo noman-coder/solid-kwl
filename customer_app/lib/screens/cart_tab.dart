@@ -14,9 +14,9 @@ import 'checkout_screen.dart';
 import 'login.dart';
 import 'product_detail.dart';
 
-/// Phase C7: Cart tab. Login customer ka server cart, guest ka phone wala cart - dono ek jaisa.
-/// Item card (qty stepper, swipe se hatao), subtotal, delivery fee, minimum order warning, free-delivery bar,
-/// "qeemat badal gayi" alert aur neeche checkout patti (Checkout dabane par C8 ka CheckoutScreen khulta hai).
+/// Phase C7: Cart tab. A logged-in customer's server cart and a guest's phone cart look the same.
+/// Item card (qty stepper, swipe to remove), subtotal, delivery fee, minimum order warning, free-delivery bar,
+/// "price changed" alert and the checkout bar at the bottom (tapping Checkout opens C8's CheckoutScreen).
 class CartTab extends StatefulWidget {
   const CartTab({super.key});
 
@@ -33,7 +33,7 @@ class _CartTabState extends State<CartTab> {
     super.didChangeDependencies();
     final state = AppScope.of(context);
     final active = state.tab == _cartIndex;
-    // Cart tab par aate hi taza qeemat / stock (peeche se, skeleton ke baghair)
+    // Latest price / stock as soon as the Cart tab opens (in the background, without a skeleton)
     if (active && !_wasActive) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) AppScope.read(context).cart.refresh(silent: true);
@@ -47,7 +47,7 @@ class _CartTabState extends State<CartTab> {
   Future<void> _setQty(CartLine l, int qty) async {
     if (qty <= 0) {
       HapticFeedback.mediumImpact();
-      return _remove(l);                       // 1 se kam = hatao ("Wapas" ka mauqa milta hai)
+      return _remove(l);                       // less than 1 = remove (gives a chance to "Undo")
     }
     final cart = AppScope.read(context).cart;
     HapticFeedback.selectionClick();
@@ -66,9 +66,9 @@ class _CartTabState extends State<CartTab> {
     }
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(SnackBar(
-      content: Text('${l.name} hata diya.', maxLines: 1, overflow: TextOverflow.ellipsis),
+      content: Text('${l.name} removed.', maxLines: 1, overflow: TextOverflow.ellipsis),
       action: SnackBarAction(
-        label: 'Wapas',
+        label: 'Undo',
         textColor: kOrangeSoft,
         onPressed: () async {
           final out = await state.cart.add(
@@ -88,11 +88,11 @@ class _CartTabState extends State<CartTab> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Cart khali karein?'),
-        content: const Text('Cart ke saare items hat jayenge.'),
+        title: const Text('Clear cart?'),
+        content: const Text('All items in the cart will be removed.'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Nahi')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Khali karein')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('No')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Clear')),
         ],
       ),
     );
@@ -105,15 +105,15 @@ class _CartTabState extends State<CartTab> {
     final state = AppScope.read(context);
     if (!state.loggedIn) {
       final ok = await ensureLoggedIn(context);
-      if (!ok || !mounted) return;               // login ke baad guest cart khud server cart mein jud jata hai
+      if (!ok || !mounted) return;               // after login, the guest cart merges into the server cart automatically
     }
     final fresh = state.cart.data ?? d;
     if (!fresh.canCheckout) {
-      _toast(fresh.checkoutMessage.isNotEmpty ? fresh.checkoutMessage : 'Cart theek karke dobara try karein.');
+      _toast(fresh.checkoutMessage.isNotEmpty ? fresh.checkoutMessage : 'Please fix your cart and try again.');
       return;
     }
     await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const CheckoutScreen()));
-    if (mounted) state.cart.refresh(silent: true);   // wapas aane par taza cart (order ho gaya ho to khali)
+    if (mounted) state.cart.refresh(silent: true);   // fresh cart when coming back (empty if the order went through)
   }
 
   @override
@@ -126,9 +126,9 @@ class _CartTabState extends State<CartTab> {
       if (cart.error != null && !cart.loading) {
         return EmptyState(
           icon: cart.error!.isNetwork ? Icons.wifi_off_rounded : Icons.shopping_cart_outlined,
-          title: 'Cart nahi khul saka',
+          title: 'Could not load the cart',
           message: cart.error!.message,
-          action: FilledButton(onPressed: () => cart.refresh(), child: const Text('Dobara koshish karein')),
+          action: FilledButton(onPressed: () => cart.refresh(), child: const Text('Try again')),
         );
       }
       return const _CartSkeleton();
@@ -140,9 +140,9 @@ class _CartTabState extends State<CartTab> {
         onRefresh: () => cart.refresh(silent: true),
         child: EmptyState(
           icon: Icons.shopping_cart_outlined,
-          title: 'Cart khali hai',
-          message: 'Apni pasand ke products cart mein dalein aur order karein.',
-          action: FilledButton(onPressed: () => state.openStores(), child: const Text('Stores dekhein')),
+          title: 'Your cart is empty',
+          message: 'Add products you like to your cart and place an order.',
+          action: FilledButton(onPressed: () => state.openStores(), child: const Text('Browse stores')),
         ),
       );
     }
@@ -168,9 +168,9 @@ class _CartTabState extends State<CartTab> {
                           child: NoticeCard(
                             level: NoticeLevel.warn,
                             text: cart.error!.isNetwork
-                                ? 'Net nahi hai. Purana cart dikh raha hai.'
-                                : 'Cart taza nahi ho saka. Purana dikh raha hai.',
-                            actionLabel: 'Dobara',
+                                ? 'No internet connection. Showing the old cart.'
+                                : 'Could not refresh the cart. Showing the old cart.',
+                            actionLabel: 'Retry',
                             onAction: () => cart.refresh(silent: true),
                           ),
                         ),
@@ -180,8 +180,8 @@ class _CartTabState extends State<CartTab> {
                           padding: const EdgeInsets.only(top: 10),
                           child: NoticeCard(
                             level: NoticeLevel.warn,
-                            text: 'Kuch items ki qeemat badal gayi hai. Naya total neeche hai.',
-                            actionLabel: 'Theek hai',
+                            text: 'Some item prices have changed. The new total is below.',
+                            actionLabel: 'OK',
                             onAction: cart.acknowledgePrices,
                           ),
                         ),
@@ -192,7 +192,7 @@ class _CartTabState extends State<CartTab> {
                             level: NoticeLevel.error,
                             text: data.store!.closedMessage.isNotEmpty
                                 ? data.store!.closedMessage
-                                : 'Store abhi band hai.',
+                                : 'Store is currently closed.',
                           ),
                         ),
                       const SizedBox(height: 10),
@@ -206,7 +206,7 @@ class _CartTabState extends State<CartTab> {
                           onPlus: () {
                             final limit = l.maxQty > 0 ? l.maxQty : 1000;
                             if (l.quantity >= limit) {
-                              _toast(l.maxQty > 0 ? 'Itna hi stock hai (${l.maxQty}).' : 'Ab aur nahi barh sakta.');
+                              _toast(l.maxQty > 0 ? 'Only ${l.maxQty} in stock.' : 'No more can be added.');
                             } else {
                               _setQty(l, l.quantity + 1);
                             }
@@ -222,7 +222,7 @@ class _CartTabState extends State<CartTab> {
                         child: TextButton.icon(
                           onPressed: _confirmClear,
                           icon: const Icon(Icons.delete_outline_rounded, size: 20),
-                          label: const Text('Cart khali karein'),
+                          label: const Text('Clear cart'),
                           style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
                         ),
                       ),
@@ -239,7 +239,7 @@ class _CartTabState extends State<CartTab> {
   }
 }
 
-// ---------------------------------------------------------------- upar ki patti: store ka naam + delivery waqt
+// ---------------------------------------------------------------- top bar: store name + delivery time
 
 class _StoreHeader extends StatelessWidget {
   final CartData data;
@@ -286,7 +286,7 @@ class _StoreHeader extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------- ek item ka card
+// ---------------------------------------------------------------- one item card
 
 class _CartLineCard extends StatelessWidget {
   final CartLine line;
@@ -383,7 +383,7 @@ class _CartLineCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 8),
                   child: _Chip(
                     icon: Icons.price_change_outlined,
-                    text: 'Qeemat badli: ${rs(l.priceWas)} se ${rs(l.price)}',
+                    text: 'Price changed from ${rs(l.priceWas)} to ${rs(l.price)}',
                     color: Colors.amber.shade900,
                     bg: Colors.amber.shade50,
                   ),
@@ -393,7 +393,7 @@ class _CartLineCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 8),
                   child: _Chip(
                     icon: Icons.error_outline_rounded,
-                    text: l.issueMessage.isNotEmpty ? l.issueMessage : 'Yeh item abhi order nahi ho sakta.',
+                    text: l.issueMessage.isNotEmpty ? l.issueMessage : 'This item cannot be ordered right now.',
                     color: Colors.red.shade800,
                     bg: Colors.red.shade50,
                   ),
@@ -405,7 +405,7 @@ class _CartLineCard extends StatelessWidget {
                     TextButton.icon(
                       onPressed: onDismissed,
                       icon: const Icon(Icons.delete_outline_rounded, size: 20),
-                      label: const Text('Hata dein'),
+                      label: const Text('Remove'),
                       style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
                     )
                   else
@@ -455,7 +455,7 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// - [qty] + : quantity 1 ho to minus ki jagah kuda-daan (item hat jata hai, 'Wapas' ka mauqa milta hai).
+/// - [qty] + : when quantity is 1, minus becomes a trash icon (the item is removed, with a chance to 'Undo').
 class _Stepper extends StatelessWidget {
   final int quantity;
   final bool busy;
@@ -475,7 +475,7 @@ class _Stepper extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            tooltip: quantity <= 1 ? 'Hata dein' : 'Kam karein',
+            tooltip: quantity <= 1 ? 'Remove' : 'Decrease',
             visualDensity: VisualDensity.compact,
             onPressed: busy ? null : onMinus,
             icon: Icon(quantity <= 1 ? Icons.delete_outline_rounded : Icons.remove_rounded),
@@ -490,7 +490,7 @@ class _Stepper extends StatelessWidget {
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk)),
           ),
           IconButton(
-            tooltip: 'Zyada karein',
+            tooltip: 'Increase',
             visualDensity: VisualDensity.compact,
             onPressed: busy ? null : onPlus,
             icon: const Icon(Icons.add_rounded),
@@ -528,8 +528,8 @@ class _FreeDeliveryBar extends StatelessWidget {
               Expanded(
                 child: Text(
                   unlocked
-                      ? 'Mubarak ho! Delivery free hai.'
-                      : '${rs(info.remaining)} aur lagayein, delivery free',
+                      ? 'Congratulations! Delivery is free.'
+                      : 'Add ${rs(info.remaining)} more for free delivery',
                   style: TextStyle(fontWeight: FontWeight.w800, color: unlocked ? kGreen : kInk),
                 ),
               ),
@@ -567,7 +567,7 @@ class _MinOrderCard extends StatelessWidget {
       child: NoticeCard(
         level: NoticeLevel.warn,
         icon: Icons.shopping_basket_outlined,
-        text: 'Minimum order ${rs(data.minOrder)} hai. Aur ${rs(data.shortBy)} ka maal add karein.',
+        text: 'Minimum order is ${rs(data.minOrder)}. Add ${rs(data.shortBy)} more in items.',
       ),
     );
   }
@@ -627,7 +627,7 @@ class _BillRow extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------- neeche ki checkout patti
+// ---------------------------------------------------------------- bottom checkout bar
 
 class _CheckoutBar extends StatelessWidget {
   final CartData data;
@@ -672,7 +672,7 @@ class _CheckoutBar extends StatelessWidget {
                       child: FilledButton(
                         onPressed: data.canCheckout ? onCheckout : null,
                         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                        child: const Text('Checkout karein', maxLines: 1, overflow: TextOverflow.ellipsis),
+                        child: const Text('Checkout', maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
                     ),
                   ],

@@ -1,30 +1,30 @@
 """
-Customer Android app ki JSON API - Phase C6: Products (search, list, detail, suggest).
+Customer Android app JSON API - Phase C6: Products (search, list, detail, suggest).
 
-Endpoints (sab `api/customer/...`, guest bhi dekh sakta hai):
+Endpoints (all under `api/customer/...`, guests can see them too):
     GET products/        ?q=&category=&master=&store=&sort=&price_min=&price_max=&in_stock=1&area=&page=
-    GET products/<id>/   product ka poora page (tasveeren, qeemat + offer, stock, store, milte julte products)
-    GET search/suggest/  ?q=   typing ke waqt halki suggestions (products / stores / categories)
+    GET products/<id>/   full product page (images, price + offer, stock, store, related products)
+    GET search/suggest/  ?q=   lightweight suggestions while typing (products / stores / categories)
 
-Logic naya nahi likha, web ka hi reuse hai:
-    views_customer_portal : find_typo_correction (galat spelling), get_product_final_price, _alias_product_ids
-    offers                : overlay (offer % memory mein), active_offer_map
-    views_customer_home   : resolve_area, _product_json (qeemat + purani qeemat), _with_stock, _live_stores_qs
+No new logic was written; this reuses the web code:
+    views_customer_portal : find_typo_correction (misspellings), get_product_final_price, _alias_product_ids
+    offers                : overlay (offer % in memory), active_offer_map
+    views_customer_home   : resolve_area, _product_json (price + old price), _with_stock, _live_stores_qs
     views_customer_stores : _store_product_json (can_add, stock), _card_json helpers
     views_stores          : store_serves_area, _live_products
     views_reviews         : store_rating_map
-    RecentlyViewed        : login customer ka record (web track_view jaisa, max 20)
+    RecentlyViewed        : record for a logged-in customer (like the web track_view, max 20)
 
 Rules:
-- Sirf wohi product jo `is_active` + `approval_status='approved'` + vendor wala ho aur us ka store approved ho.
-  Inactive / rejected / pending product kabhi nahi aata (list mein bhi nahi, detail mein 404).
-- Area chuna ho to sirf us area mein deliver karne wale stores ke products (list). Detail mein area ke bahar ka product
-  khul jata hai magar `serves_area=false` + `can_add=false` + paigham.
-- Khatam stock: `in_stock=false`, `can_add=false`. Band store: `store_open=false`, `can_add=false`.
-- Galat spelling: kuch na mile to find_typo_correction; sahi lafz se products mile to `did_you_mean` + `typo_corrected`.
-- Qeemat wohi jo web mein: batch ki qeemat, product ka discount, aur offer (do discount jama nahi, bara wala).
-- Privacy: store ki coordinates kabhi wapas nahi aati. Stock ki asli tadaad sirf kam hone par (low_stock) dikhti hai.
-- Koi migration nahi.
+- Only a product that is `is_active` + `approval_status='approved'` + has a vendor whose store is approved.
+  An inactive / rejected / pending product never appears (not in the list, and 404 in detail).
+- If an area is chosen, only products of stores that deliver to that area (list). In detail, a product outside the area
+  still opens but with `serves_area=false` + `can_add=false` + a message.
+- Out of stock: `in_stock=false`, `can_add=false`. Closed store: `store_open=false`, `can_add=false`.
+- Misspelling: if nothing is found, find_typo_correction runs; if the corrected word finds products, `did_you_mean` + `typo_corrected` are set.
+- Same price as on the web: batch price, product discount and offer (two discounts are not added, the larger one wins).
+- Privacy: store coordinates are never returned. The real stock quantity is shown only when low (low_stock).
+- No migration.
 """
 import logging
 from decimal import Decimal
@@ -47,30 +47,30 @@ from .views_stores import CURRENCY, store_serves_area
 
 logger = logging.getLogger(__name__)
 
-PAGE_SIZE = 24                  # products ka ek page (web jitna)
-PRICE_POOL = 600                # qeemat se filter / sort ho to itne products Python mein dekhte hain (exact final price)
+PAGE_SIZE = 24                  # one page of products (same as web)
+PRICE_POOL = 600                # when filtering / sorting by price, this many products are checked in Python (exact final price)
 RELATED_LIMIT = 8
 SUGGEST_PRODUCTS = 6
 SUGGEST_STORES = 3
 SUGGEST_CATEGORIES = 3
 MIN_SUGGEST_CHARS = 2
-RECENT_KEEP = 20                # RecentlyViewed: web jitna
-SEARCH_LOG_SECONDS = 30         # ek hi lafz ka dobara log is se pehle nahi
+RECENT_KEEP = 20                # RecentlyViewed: same as web
+SEARCH_LOG_SECONDS = 30         # the same term is not logged again before this
 
 SORTS = {
-    'relevance': 'Sab se munasib',
-    'newest': 'Naye pehle',
-    'popular': 'Sab se zyada dekhe gaye',
-    'price_low': 'Qeemat: kam se zyada',
-    'price_high': 'Qeemat: zyada se kam',
-    'name': 'Naam (A-Z)',
+    'relevance': 'Best match',
+    'newest': 'Newest first',
+    'popular': 'Most viewed',
+    'price_low': 'Price: low to high',
+    'price_high': 'Price: high to low',
+    'name': 'Name (A-Z)',
 }
 
 
 # ---------------------------------------------------------------- chhote helpers
 
 def _decimal_param(request, key):
-    """?price_min=100 -> Decimal. Ghalat / manfi / bahut bara ho to None."""
+    """?price_min=100 -> Decimal. Invalid / negative / too large -> None."""
     raw = (request.GET.get(key) or '').strip()
     if not raw:
         return None
@@ -84,14 +84,14 @@ def _decimal_param(request, key):
 
 
 def _live_catalog():
-    """Customer ko dikhne wale products: active + approved + vendor ka approved store."""
+    """Products visible to customers: active + approved + the vendor's store approved."""
     store_vendors = VendorProfile.objects.filter(is_approved=True).values('vendor')
     return Product.objects.filter(is_active=True, approval_status='approved', vendor__isnull=False,
                                   vendor__in=store_vendors)
 
 
 def _serving_vendor_ids(area):
-    """Un stores ke vendor ids jo `area` mein deliver karte hain (area khali ho to None = koi hadd nahi)."""
+    """Vendor ids of stores that deliver to `area` (None if area is empty = no limit)."""
     if not area:
         return None
     return [st.vendor_id for st in _live_stores_qs().only('vendor_id', 'city', 'delivery_areas')
@@ -99,14 +99,14 @@ def _serving_vendor_ids(area):
 
 
 def _search_q(text):
-    """Web jaisi talash: naam, serial, barcode, description, category, brand aur admin ke alias."""
+    """Web-style search: name, serial, barcode, description, category, brand and admin aliases."""
     return (Q(name__icontains=text) | Q(serial_no__icontains=text) | Q(barcode__icontains=text) |
             Q(description__icontains=text) | Q(category__name__icontains=text) | Q(brand__name__icontains=text) |
             Q(id__in=_alias_product_ids(text)))
 
 
 def _relevance(qs, text):
-    """Naam se shuru hone wale pehle, phir naam mein jahan lafz ho, phir baqi."""
+    """Names that start with the term first, then names that contain it, then the rest."""
     return qs.annotate(rel_rank=Case(
         When(name__iexact=text, then=Value(0)),
         When(name__istartswith=text, then=Value(1)),
@@ -115,7 +115,7 @@ def _relevance(qs, text):
 
 
 def _popular(qs):
-    """Sab se zyada dekhe gaye pehle: Traffic Analytics ke product views (taza raw + purani daily summary)."""
+    """Most viewed first: Traffic Analytics product views (recent raw + older daily summary)."""
     from ..models import ShopTrafficDaily, ShopTrafficEvent
     raw = (ShopTrafficEvent.objects.filter(product=OuterRef('pk'), event_type='product')
            .order_by().values('product').annotate(c=Count('id')).values('c'))
@@ -128,8 +128,8 @@ def _popular(qs):
 
 
 def _log_app_view(request, profile, product):
-    """App par product khulne ka record (web log_product_view jaisa), taake 'sab se zyada dekhe gaye' mein app ke views bhi ginay jayen.
-    Session nahi banata; 10 minute mein ek hi product dobara ho to ek hi view. Kabhi masla nahi."""
+    """Record of a product being opened in the app (like the web log_product_view), so app views also count in 'most viewed'.
+    Does not create a session; the same product within 10 minutes counts as one view. Never causes a problem."""
     try:
         from app.shop_traffic import _device, _local_now, is_bot
         if is_bot(request):
@@ -147,7 +147,7 @@ def _log_app_view(request, profile, product):
 
 
 def _filtered(request, area, text, category_id, master_id, store_id, in_stock):
-    """Sab filter lagi hui products ki queryset (sort / page se pehle)."""
+    """Queryset of products with all filters applied (before sort / page)."""
     qs = _live_catalog()
     vendors = _serving_vendor_ids(area)
     if vendors is not None:
@@ -167,7 +167,7 @@ def _filtered(request, area, text, category_id, master_id, store_id, in_stock):
 
 
 def _log_search(request, profile, text, count, corrected):
-    """Traffic Analytics ke liye lafz ka record (web log_search jaisa), magar session bana kar nahi. Kabhi masla nahi."""
+    """Record of the search term for Traffic Analytics (like the web log_search), but without creating a session. Never causes a problem."""
     try:
         from app.models import ShopSearchLog
         from app.shop_traffic import _device, _local_now, is_bot, normalize_keyword
@@ -186,7 +186,7 @@ def _log_search(request, profile, text, count, corrected):
 
 
 def _track_view(profile, product):
-    """Login customer ka recently viewed (web RecentlyViewed.track_view jaisa: purana hata kar upar, max 20)."""
+    """Recently viewed of the logged-in customer (like the web RecentlyViewed.track_view: remove the old entry and put it on top, max 20)."""
     try:
         customer = profile.customer
         RecentlyViewed.objects.filter(customer=customer, session_key=None, product=product).delete()
@@ -198,7 +198,7 @@ def _track_view(profile, product):
 
 
 def _card(p):
-    """List / grid ka product card: Home wala card + category, stock aur 'add' ho sakta hai ya nahi."""
+    """Product card for list / grid: the Home card + category, stock and whether it can be added."""
     vp = getattr(p.vendor, 'portal_profile', None)
     j = _product_json(p, vp)
     stock = int(getattr(p, 'total_stock', 0) or 0)
@@ -216,7 +216,7 @@ def _card(p):
 
 @customer_api_optional(['GET'])
 def api_products(request, profile):
-    """Products ki list / talash: filters, sort, galat spelling par bhi, page."""
+    """Product list / search: filters, sort, misspelling handling, paging."""
     area, source = resolve_area(request, profile)
     text = ' '.join(request.GET.get('q', '').split())[:100]
     category_id = _int_param(request, 'category')
@@ -239,7 +239,7 @@ def api_products(request, profile):
 
     qs = _filtered(request, area, text, category_id, master_id, store_id, in_stock)
 
-    # Galat spelling: kuch na mile to web wala hi find_typo_correction
+    # Misspelling: if nothing is found, use the same web find_typo_correction
     searched = text
     did_you_mean = ''
     if text and len(text) >= 3 and not qs.exists():
@@ -276,7 +276,7 @@ def api_products(request, profile):
     start = (page - 1) * size
 
     if price_min is not None or price_max is not None or sort in ('price_low', 'price_high'):
-        # Final qeemat (batch + discount + offer) par: Python mein, taake dikhne wali qeemat se hi filter / sort ho.
+        # On the final price (batch + discount + offer): in Python, so filtering / sorting uses the displayed price.
         pool = list(qs[:PRICE_POOL])
         vendor_offers.overlay(pool)
         priced = [(get_product_final_price(p), p) for p in pool]
@@ -332,7 +332,7 @@ def api_products(request, profile):
 # ---------------------------------------------------------------- GET products/<id>/
 
 def _gallery(p):
-    """Product ki tasveeren. Abhi ek hi photo hoti hai: (chhoti, poori). Photo na ho to khali list."""
+    """Product images. There is only one photo for now: (small, full). Empty list if there is no photo."""
     full = None
     try:
         full = p.image.url if p.image else None
@@ -344,7 +344,7 @@ def _gallery(p):
 
 
 def _store_box(vp, rating):
-    """Product page par store ka chhota card (coordinates nahi)."""
+    """Small store card on the product page (no coordinates)."""
     st = vp.status_label
     return {
         'id': vp.pk,
@@ -366,7 +366,7 @@ def _store_box(vp, rating):
 
 
 def _related(product, area, vendors):
-    """Milte julte: wohi category / brand ke live products (khud ko chhor kar), pehle isi store ke."""
+    """Related: live products of the same category / brand (excluding itself), this store's first."""
     cond = Q()
     if product.category_id:
         cond |= Q(category_id=product.category_id)
@@ -387,14 +387,14 @@ def _related(product, area, vendors):
 
 @customer_api_optional(['GET'])
 def api_product_detail(request, profile, pk):
-    """Ek product ka poora page. Live na ho (inactive / rejected / store band-approved nahi) / na mile to 404 (JSON)."""
+    """Full page of one product. If it is not live (inactive / rejected / store not approved) or not found: 404 (JSON)."""
     product = (_with_stock(_live_catalog().filter(pk=pk))
                .select_related('category', 'brand', 'unit', 'vendor__portal_profile').first())
     if product is None:
-        return _err('Yeh product nahi mila.', 404, code='not_found')
+        return _err('Product not found.', 404, code='not_found')
     vp = getattr(product.vendor, 'portal_profile', None)
     if vp is None:
-        return _err('Yeh product nahi mila.', 404, code='not_found')
+        return _err('Product not found.', 404, code='not_found')
 
     area, _src = resolve_area(request, profile)
     vendors = _serving_vendor_ids(area)
@@ -425,11 +425,11 @@ def api_product_detail(request, profile, pk):
         'description': (product.description or '').strip(),
         'images': _gallery(product),
         'serves_area': serves,
-        'area_message': '' if serves else f'{vp.business_name} {area} mein deliver nahi karta.',
+        'area_message': '' if serves else f'{vp.business_name} does not deliver to {area}.',
         'can_add': bool(j['store_open'] and stock > 0 and serves),
         'max_qty': stock if stock > 0 else 0,
         'low_stock': low,
-        'stock_text': ('Sirf %d bache hain' % stock) if low else ('Stock mein hai' if stock > 0 else 'Abhi available nahi'),
+        'stock_text': ('Only %d left' % stock) if low else ('In stock' if stock > 0 else 'Currently unavailable'),
         'has_offer': bool(offer_pct),
         'offer_percent': _f(offer_pct, 0) if offer_pct else None,
         'offer_ends_at': _iso(offer_ends),
@@ -437,7 +437,7 @@ def api_product_detail(request, profile, pk):
         'related': _related(product, area, vendors),
         'currency': CURRENCY,
         'share_path': f'/shop/product/{product.pk}/',
-        'share_text': f'{product.name} - {vp.business_name} se mangwayein',
+        'share_text': f'{product.name} - order from {vp.business_name}',
     })
     return JsonResponse({'ok': True, 'product': j, 'logged_in': profile is not None})
 
@@ -446,7 +446,7 @@ def api_product_detail(request, profile, pk):
 
 @customer_api_optional(['GET'])
 def api_suggest(request, profile):
-    """Typing ke waqt halki suggestions: products, stores, categories. Chhota jawab, kam query."""
+    """Lightweight suggestions while typing: products, stores, categories. Small response, few queries."""
     text = ' '.join(request.GET.get('q', '').split())[:60]
     out = {'ok': True, 'q': text, 'products': [], 'stores': [], 'categories': [], 'did_you_mean': ''}
     if len(text) < MIN_SUGGEST_CHARS:

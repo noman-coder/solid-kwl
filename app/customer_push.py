@@ -1,34 +1,34 @@
 """
-Customer app ko PUSH notification (Firebase Cloud Messaging) - app band ho / screen lock ho tab bhi.
+PUSH notifications to the Customer app (Firebase Cloud Messaging) - even when the app is closed / the screen is locked.
 
-FCM ka sender `rider_push.py` ka hi hai (service account, access token, dead-token pehchan): yahan dobara
-nahi likha (vendor_push.py bhi yahi karta hai). Is file mein sirf customer ka hissa hai: kis ko bhejna hai
-(CustomerPushToken), kya likhna hai, aur kab (order ka status badalne par).
+The FCM sender is the one from `rider_push.py` (service account, access token, dead-token detection): it is not
+written again here (vendor_push.py does the same). This file has only the customer part: who to send to
+(CustomerPushToken), what to write, and when (when the order status changes).
 
-Setup: server par wahi secret `FCM_SERVICE_ACCOUNT_JSON` (rider / vendor push wala) - alag kuch nahi.
-Customer app ka Firebase project alag ho to us ka service-account JSON yahi secret ban jata hai
-(ek server par ek hi project ka key chalta hai). Secret na ho to server crash nahi karta, sirf ek dafa log
-likhta hai aur push chhod deta hai.
+Setup: the same server secret `FCM_SERVICE_ACCOUNT_JSON` (the one used by rider / vendor push) - nothing separate.
+If the Customer app has its own Firebase project, its service-account JSON becomes this same secret
+(one server can use the key of only one project). Without the secret the server does not crash; it logs once
+and skips the push.
 
-Usool: push order ke kaam ko kabhi nahi rokti.
-  - Har public function try/except mein hai (ghalti sirf log hoti hai).
-  - Order wale events transaction commit ke baad (`transaction.on_commit`) aur background thread mein jate hain.
-  - Ek hi event dobara save() se dobara push nahi hota (cache dedupe).
+Rule: push never blocks the order work.
+  - Every public function is inside try/except (an error is only logged).
+  - Order events are sent after the transaction commit (`transaction.on_commit`) and in a background thread.
+  - The same event saved again with save() does not push again (cache dedupe).
 
-Hook kahan lagta hai: `customer_push_signals.py` (SaleOrder / DeliveryInfo ka status kahin se bhi badle -
-vendor app, vendor portal, admin, rider app - signal pakad leta hai; purane views mein koi tabdeeli nahi).
+Where the hook is: `customer_push_signals.py` (however the SaleOrder / DeliveryInfo status changes -
+vendor app, vendor portal, admin, rider app - the signal catches it; no change in the old views).
 
-Channels (customer app C11 mein inhi naam ke channel banayegi):
+Channels (the customer app creates channels with these names in C11):
   order_updates -> 'Order updates' (high importance)
-  offers        -> 'Offers' (alag, customer band kar sakta hai)
+  offers        -> 'Offers' (separate, the customer can turn it off)
 
-Phase C16: har notify_customer / order event ke saath app ki INBOX mein bhi ek entry (CustomerNotification), chahe
-push na ja sake (FCM config / token na ho). Customer ki pasand (CustomerNotificationPrefs): 'order_updates' band ho to
-order ki push nahi jati (inbox mein entry phir bhi rehti hai - order ki history); 'offers' band ho to offer ki push aur
-inbox entry dono nahi. Inbox ki ghalti push ko kabhi nahi rokti (try/except).
+Phase C16: with every notify_customer / order event there is also an entry in the app INBOX (CustomerNotification), even if
+the push cannot be sent (no FCM config / token). Customer preferences (CustomerNotificationPrefs): if 'order_updates' is off,
+no order push is sent (the inbox entry still stays - order history); if 'offers' is off, neither the offer push nor the
+inbox entry is created. An inbox error never blocks the push (try/except).
 
-Message `data` mein hamesha 'type' hota hai (tap par app ko pata chale kahan kholna hai) aur order wale events
-mein 'order_id' + 'order_no' (tap -> Order Detail):
+The message `data` always has 'type' (so on tap the app knows where to open) and order events also have
+'order_id' + 'order_no' (tap -> Order Detail):
   order_accepted | order_rejected | order_cancelled | order_ready | rider_assigned | order_on_the_way |
   order_delivered | offer | test
 """
@@ -44,9 +44,9 @@ logger = logging.getLogger(__name__)
 
 ORDER_CHANNEL = 'order_updates'
 OFFERS_CHANNEL = 'offers'
-TTL_ORDER = '21600s'           # order ki khabar 6 ghante tak phone ka intezar kare (purani status khabar kaam ki nahi)
-TTL_OFFER = '86400s'           # offer 1 din
-DEDUPE_SECONDS = 24 * 3600     # ek order ka ek event din mein ek dafa
+TTL_ORDER = '21600s'           # an order notice waits for the phone for 6 hours (an old status notice is useless)
+TTL_OFFER = '86400s'           # offer: 1 day
+DEDUPE_SECONDS = 24 * 3600     # one event per order once a day
 
 _warned = {'cfg': False}
 
@@ -54,16 +54,16 @@ _warned = {'cfg': False}
 # ---------------------------------------------------------------- config / tokens
 
 def is_configured():
-    """FCM_SERVICE_ACCOUNT_JSON theek set hai? Na ho to push chup chap band (ek dafa log)."""
+    """Is FCM_SERVICE_ACCOUNT_JSON set correctly? If not, push is silently off (logged once)."""
     ok = rider_push._service_account() is not None
     if not ok and not _warned['cfg']:
         _warned['cfg'] = True
-        logger.info('Customer push band hai: FCM_SERVICE_ACCOUNT_JSON set nahi.')
+        logger.info('Customer push is off: FCM_SERVICE_ACCOUNT_JSON is not set.')
     return ok
 
 
 def _customer_id(customer):
-    """Customer, CustomerProfile ya seedha customer id - teeno chalte hain."""
+    """Customer, CustomerProfile or a plain customer id - all three work."""
     if customer is None:
         return None
     if hasattr(customer, 'customer_id'):         # CustomerProfile
@@ -72,7 +72,7 @@ def _customer_id(customer):
 
 
 def tokens_for(customer):
-    """Is customer ke sab phones ke FCM tokens (band / delete hue account ke nahi)."""
+    """FCM tokens of all of this customer's phones (not for disabled / deleted accounts)."""
     from .models import CustomerPushToken
     cid = _customer_id(customer)
     if not cid:
@@ -85,11 +85,11 @@ def tokens_for(customer):
 
 # ---------------------------------------------------------------- inbox + preferences (Phase C16)
 
-INBOX_KEEP = 100               # ek customer ki inbox mein zyada se zyada itni entries (purani khud hat jati hain)
+INBOX_KEEP = 100               # at most this many entries in one customer's inbox (old ones are removed automatically)
 
 
 def prefs_for(customer):
-    """(order_updates, offers) - row na ho ya parh na saken to dono True (alert band karna customer ka wazeh faisla hai)."""
+    """(order_updates, offers) - if there is no row or it cannot be read, both are True (turning alerts off is the customer's explicit choice)."""
     try:
         from .models import CustomerNotificationPrefs
         cid = _customer_id(customer)
@@ -98,12 +98,12 @@ def prefs_for(customer):
             return True, True
         return bool(row.order_updates), bool(row.offers)
     except Exception:
-        logger.exception('customer_push prefs parhne mein ghalti')
+        logger.exception('customer_push: error reading prefs')
         return True, True
 
 
 def record_inbox(customer, title, body, data=None, channel=ORDER_CHANNEL):
-    """App ki inbox mein entry. Kabhi exception nahi uthati; entry ban jaye to us ka id, warna None."""
+    """Entry in the app inbox. Never raises; returns the entry's id if created, otherwise None."""
     try:
         from .models import CustomerNotification, SaleOrder
         cid = _customer_id(customer)
@@ -118,7 +118,7 @@ def record_inbox(customer, title, body, data=None, channel=ORDER_CHANNEL):
         except (TypeError, ValueError):
             order_id = None
         if order_id and not SaleOrder.objects.filter(pk=order_id, customer_id=cid).exists():
-            order_id = None                 # doosre customer ka / hata hua order inbox se na jure
+            order_id = None                 # do not link another customer's / a deleted order to the inbox
         row = CustomerNotification.objects.create(
             customer_id=cid, kind=kind, title=str(title or '')[:160], body=str(body or '')[:500],
             order_id=order_id, order_no=order_no)
@@ -128,14 +128,14 @@ def record_inbox(customer, title, body, data=None, channel=ORDER_CHANNEL):
             CustomerNotification.objects.filter(customer_id=cid).exclude(pk__in=keep).delete()
         return row.pk
     except Exception:
-        logger.exception('customer inbox entry nahi ban saki')
+        logger.exception('could not create the customer inbox entry')
         return None
 
 
 # ---------------------------------------------------------------- sending
 
 def _deliver(tokens, title, body, data=None, tag=None, channel_id=None, ttl=None):
-    """Blocking: bhejo aur FCM ne jo tokens 'dead' bataye (app uninstall / token badla) DB se hata do."""
+    """Blocking: send, and delete from the DB the tokens FCM reports as 'dead' (app uninstalled / token changed)."""
     res = rider_push.send_to_tokens(tokens, title, body, data=data, tag=tag, channel_id=channel_id, ttl=ttl)
     logger.info('Customer push: sent=%s failed=%s dead=%s', res['sent'], res['failed'], len(res['dead']))
     if res['dead']:
@@ -145,7 +145,7 @@ def _deliver(tokens, title, body, data=None, tag=None, channel_id=None, ttl=None
 
 
 def push_async(tokens, title, body, data=None, tag=None, channel_id=None, ttl=None):
-    """Background thread mein bhejo (request / transaction ko na roke)."""
+    """Send in a background thread (so it does not block the request / transaction)."""
     tokens = list(tokens or [])
     if not tokens or not is_configured():
         return
@@ -163,12 +163,12 @@ def push_async(tokens, title, body, data=None, tag=None, channel_id=None, ttl=No
 
 
 def notify_customer(customer, title, body, data=None, *, channel=ORDER_CHANNEL, tag=None, ttl=None):
-    """Is customer ke sab phones ko push (non-blocking) + app ki inbox mein entry.
-    Return: kitne phones ko push bheji gayi (0 = kuch nahi gaya; inbox entry phir bhi ban sakti hai).
+    """Push to all of this customer's phones (non-blocking) + an entry in the app inbox.
+    Returns: how many phones were pushed (0 = nothing was sent; an inbox entry may still be created).
 
-    `customer`: Customer / CustomerProfile / customer id. Kabhi exception nahi uthati.
+    `customer`: Customer / CustomerProfile / customer id. Never raises.
     `channel`: ORDER_CHANNEL (order status) ya OFFERS_CHANNEL (naya coupon / offer).
-    Customer ne us qism ke alert prefs mein band kiye hon to push nahi jati (offers band: inbox entry bhi nahi).
+    If the customer turned that kind of alert off in prefs, no push is sent (offers off: no inbox entry either).
     """
     try:
         order_on, offers_on = prefs_for(customer)
@@ -192,12 +192,12 @@ def notify_customer(customer, title, body, data=None, *, channel=ORDER_CHANNEL, 
 
 
 def _on_commit(fn):
-    """Transaction chal rahi ho to commit ke baad, warna foran. fn khud try/except mein honi chahiye."""
+    """If a transaction is running, after commit; otherwise immediately. fn must have its own try/except."""
     transaction.on_commit(fn)
 
 
 def _first_time(key, seconds=DEDUPE_SECONDS):
-    """True = ye pehli dafa hai (is muddat mein). Cache kharab ho to False: spam se behtar hai ek alert chhoot jaye."""
+    """True = this is the first time (within this period). If the cache is broken, False: better to miss one alert than to spam."""
     try:
         return bool(cache.add(key, 1, seconds))
     except Exception:
@@ -208,44 +208,44 @@ def _first_time(key, seconds=DEDUPE_SECONDS):
 # ---------------------------------------------------------------- order events
 
 def _messages(event, order, store, extra):
-    """(title, body) Roman Urdu mein. `store` khali ho sakta hai (shop ka apna order)."""
+    """(title, body) in English. `store` can be empty (the shop's own order)."""
     no = order.order_no
     shop = store or 'Store'
     if event == 'order_accepted':
         mins = getattr(order, 'prep_minutes', None)
-        body = f'{shop} ne aap ka order qubool kar liya.'
+        body = f'{shop} has accepted your order.'
         if mins:
-            body += f' Tayyar hone mein taqreeban {mins} minute.'
-        return f'✅ Order #{no} qubool ho gaya', body
+            body += f' It will be ready in about {mins} minutes.'
+        return f'✅ Order #{no} accepted', body
     if event == 'order_rejected':
         reason = (order.reject_reason or '').strip()
-        body = f'{shop} ye order qubool nahi kar saka.'
+        body = f'{shop} could not accept this order.'
         if reason:
-            body += f' Wajah: {reason}'
-        return f'❌ Order #{no} qubool nahi hua', body
+            body += f' Reason: {reason}'
+        return f'❌ Order #{no} not accepted', body
     if event == 'order_cancelled':
-        return f'❌ Order #{no} cancel ho gaya', 'Aap ka order cancel kar diya gaya hai.'
+        return f'❌ Order #{no} cancelled', 'Your order has been cancelled.'
     if event == 'order_ready':
         if extra.get('pickup'):
-            return f'📦 Order #{no} tayyar hai', f'{shop} se apna order le jayein.'
-        return f'📦 Order #{no} tayyar hai', f'{shop} ne order tayyar kar diya. Rider jald uthayega.'
+            return f'📦 Order #{no} is ready', f'Please pick up your order from {shop}.'
+        return f'📦 Order #{no} is ready', f'{shop} has prepared your order. A rider will pick it up soon.'
     if event == 'rider_assigned':
         rider = extra.get('rider_name') or 'Rider'
-        return '🏍️ Rider mil gaya', f'{rider} aap ka Order #{no} lene aa rahe hain.'
+        return '🏍️ Rider assigned', f'{rider} is on the way to pick up your Order #{no}.'
     if event == 'order_on_the_way':
-        return '🛵 Order raste mein hai', f'Aap ka Order #{no} aap ki taraf aa raha hai. App mein track karein.'
+        return '🛵 Order is on the way', f'Your Order #{no} is coming to you. Track it in the app.'
     if event == 'order_delivered':
-        return f'🎉 Order #{no} pahunch gaya', 'Order deliver ho gaya. Khareedari ka shukriya!'
+        return f'🎉 Order #{no} delivered', 'Your order has been delivered. Thank you for shopping with us!'
     return None
 
 
 def notify_order_event(order_id, event, *, dedupe_extra=''):
-    """Order ke is event par us order ke customer ko push (commit ke baad, ek event ek dafa).
+    """Push to the order's customer for this event (after commit, once per event).
 
     event: order_accepted | order_rejected | order_cancelled | order_ready | rider_assigned |
            order_on_the_way | order_delivered
-    Order dobara DB se parha jata hai (taza data); status mein tab tak tabdeeli ho gayi ho to bhi message
-    event ke mutabiq jata hai. Kabhi exception nahi uthati.
+    The order is re-read from the DB (fresh data); even if the status has changed in the meantime, the message
+    follows the event. Never raises.
     """
     def _go():
         try:
@@ -253,8 +253,8 @@ def notify_order_event(order_id, event, *, dedupe_extra=''):
             order = SaleOrder.objects.select_related('customer').filter(pk=order_id).first()
             if not order or not order.customer_id:
                 return
-            # NOTE (C16): FCM config / token na ho tab bhi inbox entry banni chahiye - is liye yahan koi
-            # is_configured() / tokens wali early-return nahi; push ka faisla notify_customer karta hai.
+            # NOTE (C16): an inbox entry must be created even without FCM config / a token - so there is no
+            # is_configured() / tokens early return here; notify_customer decides about the push.
             if not _first_time(f'cpush:{order_id}:{event}:{dedupe_extra}'):
                 return
             store = ''

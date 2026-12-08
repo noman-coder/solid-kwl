@@ -1,5 +1,5 @@
 """
-Phase C17 tests: rate limit, security headers, token audit, JSON 404/500 (HTML kabhi nahi), logging (koi secret nahi).
+Phase C17 tests: rate limit, security headers, token audit, JSON 404/500 (never HTML), logging (no secrets).
 
 Run:  python manage.py test app.tests_customer_release
 """
@@ -16,7 +16,7 @@ from app.tests_customer_api import PHONE_A, CustomerApiBase
 
 LOCMEM = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
 
-# Bina login ke khule rehne wale raaste (baqi sab token maangte hain)
+# Routes open without login (all others require a token)
 PUBLIC = {'customer_api_register', 'customer_api_login', 'customer_api_forgot_password', 'customer_api_reset_password'}
 
 
@@ -71,7 +71,7 @@ class RateLimitTests(CustomerApiBase):
     @override_settings(CUSTOMER_LOGIN_IP_LIMIT=3, CUSTOMER_LOGIN_IP_WINDOW=300)
     def test_login_ip_limit(self):
         for ph in ('03007770001', '03007770002', '03007770003'):
-            self.assertEqual(self.login(phone=ph).status_code, 401)     # phone alag alag: IP hadd chalti hai
+            self.assertEqual(self.login(phone=ph).status_code, 401)     # different phones: the IP limit applies
         r = self.login()
         self.assertEqual(r.status_code, 429)
         self.assertEqual(r.json()['code'], 'locked')
@@ -99,22 +99,22 @@ class SecurityHeaderTests(CustomerApiBase):
 class TokenAuditTests(CustomerApiBase):
     def test_every_non_public_endpoint_rejects_a_bad_token(self):
         urls = _customer_api_urls()
-        self.assertGreater(len(urls), 40)            # poori list mili
+        self.assertGreater(len(urls), 40)            # got the full list
         for name, url in urls:
             if name in PUBLIC:
                 continue
             hdr = {'HTTP_AUTHORIZATION': 'Bearer nonsense'}
             codes = {self.client.get(url, **hdr).status_code,
                      self.client.post(url, '{}', content_type='application/json', **hdr).status_code}
-            self.assertFalse(codes - {401, 405}, f'{name}: ghalat token par {codes}')
-            self.assertIn(401, codes, f'{name}: ghalat token par 401 nahi')
+            self.assertFalse(codes - {401, 405}, f'{name}: with a bad token: {codes}')
+            self.assertIn(401, codes, f'{name}: no 401 with a bad token')
 
     def test_private_endpoints_need_login(self):
         for name in ('customer_api_me', 'customer_api_orders', 'customer_api_checkout', 'customer_api_profile',
                      'customer_api_addresses', 'customer_api_password', 'customer_api_delete_account',
                      'customer_api_notifications', 'customer_api_push_token', 'customer_api_coupons'):
             r = self.client.get(reverse(name))
-            self.assertNotEqual(r.status_code, 200, f'{name} bina token ke khula hai')
+            self.assertNotEqual(r.status_code, 200, f'{name} is open without a token')
 
     def test_tampered_token_rejected(self):
         tok = api._make_token(self.a)
@@ -136,7 +136,7 @@ class TokenAuditTests(CustomerApiBase):
 
 @override_settings(CACHES=LOCMEM)
 class JsonErrorTests(CustomerApiBase):
-    """View mein Http404 / koi galti ho to app ko hamesha JSON mile (HTML page ya traceback nahi)."""
+    """On Http404 / any error in a view the app must always get JSON (no HTML page or traceback)."""
 
     def _call(self, view_fn, decorator):
         req = RequestFactory().get('/x/', **self.bearer(self.a))
@@ -178,7 +178,7 @@ class JsonErrorTests(CustomerApiBase):
 
 
 class LoggingTests(TestCase):
-    """Source scan: logger / print mein password, token ya OTP ka variable kabhi na jaye."""
+    """Source scan: a password, token or OTP variable must never go into logger / print."""
     FILES = ['customer/views_customer_api.py', 'customer/views_customer_account.py',
              'customer/views_customer_notifications.py', 'customer/views_customer_checkout.py',
              'customer_push.py', 'customer_push_signals.py']
@@ -192,4 +192,4 @@ class LoggingTests(TestCase):
                 if not m:
                     continue
                 self.assertNotRegex(m.group(2), r',\s*(password|new_password|token|push_token|otp|code|request\.body|d)\b',
-                                    f'{rel}:{n} secret log ho sakta hai')
+                                    f'{rel}:{n} may log a secret')

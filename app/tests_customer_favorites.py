@@ -1,9 +1,9 @@
 """
-Phase C12 tests: api/customer/wishlist/ aur api/customer/favorites/stores/.
+Phase C12 tests: api/customer/wishlist/ and api/customer/favorites/stores/.
 
 Run:  python manage.py test app.tests_customer_favorites -v 2
 
-Cache locmem par override hai (Redis ki zaroorat nahi). Koi migration nahi.
+Cache is overridden with locmem (no Redis needed). No migration.
 """
 from unittest import mock
 
@@ -132,7 +132,7 @@ class WishlistTests(FavBase):
         self.assertEqual(d['items'], [])
         self.assertEqual(d['count'], 0)
         self.assertEqual(d['hidden_count'], 1)
-        # dil khali karna hamesha chalta hai
+        # un-favoriting always works
         r = self.heart(self.p.pk, self.t, saved=False)
         self.assertEqual(r.status_code, 200)
         self.assertFalse(ShopWishlist.objects.exists())
@@ -146,7 +146,7 @@ class WishlistTests(FavBase):
 
     def test_out_of_stock_shows_badge_flags(self):
         p2 = Product.objects.create(name='Gone', vendor=self.vp.vendor, price=40, is_active=True,
-                                    approval_status='approved')     # inventory nahi = stock 0
+                                    approval_status='approved')     # no inventory = stock 0
         self.heart(p2.pk, self.t)
         it = self.get(WISH, token=self.t).json()['items'][0]
         self.assertFalse(it['in_stock'])
@@ -166,10 +166,10 @@ class WishlistTests(FavBase):
         tb = self.token('03002222222')
         d = self.get(WISH, token=tb).json()
         self.assertEqual((d['items'], d['ids'], d['count']), ([], [], 0))
-        # B ka dil khali karna A ka record nahi hilata
+        # B un-favoriting does not touch A's record
         self.assertFalse(self.heart(self.p.pk, tb, saved=False).json()['saved'])
         self.assertEqual(ShopWishlist.objects.filter(customer=self.a.customer).count(), 1)
-        # dono ke alag record
+        # separate records for both
         self.heart(self.p.pk, tb)
         self.assertEqual(ShopWishlist.objects.count(), 2)
 
@@ -181,11 +181,11 @@ class WishlistTests(FavBase):
             r = self.heart(p2.pk, self.t)
             self.assertEqual(r.status_code, 409)
             self.assertEqual(r.json()['code'], 'limit')
-            # hadd par bhi pehle wale ka dil khali karna chalta hai
+            # even at the limit, un-favoriting an existing one works
             self.assertFalse(self.heart(self.p.pk, self.t).json()['saved'])
 
     def test_synced_with_web_table(self):
-        """Web ka ShopWishlist wahi table hai: web se bana dil app mein dikhe."""
+        """The web ShopWishlist is the same table: a favorite added on web shows in the app."""
         ShopWishlist.objects.create(customer=self.a.customer, product=self.p)
         self.assertEqual(self.get(WISH, token=self.t).json()['ids'], [self.p.pk])
 

@@ -1,9 +1,9 @@
 """
-Phase C14 tests: api/customer/orders/<id>/rate/ aur api/customer/stores/<id>/reviews/.
+Phase C14 tests: api/customer/orders/<id>/rate/ and api/customer/stores/<id>/reviews/.
 
 Run:  python manage.py test app.tests_customer_reviews -v 2
 
-Cache locmem par override hai. Koi migration nahi. Asli push / inbox ko koi call nahi jati (notify_review mock hota hai).
+Cache is overridden with locmem. No migration. No real push / inbox calls (notify_review is mocked).
 """
 from unittest import mock
 
@@ -237,7 +237,7 @@ class StoreReviewsTests(RateBase):
     def test_reviewer_name_is_private(self):
         self.add(5)
         it = self._get(self.vp, None, {}).json()['items'][0]
-        self.assertEqual(it['name'], 'Ali')              # make_customer('Ali') - sirf pehla naam
+        self.assertEqual(it['name'], 'Ali')              # make_customer('Ali') - first name only
         raw = str(self._get(self.vp, None, {}).json())
         self.assertNotIn('03001111111', raw)
         self.assertNotIn('Gulberg', raw)

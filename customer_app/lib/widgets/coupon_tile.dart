@@ -6,13 +6,13 @@ import '../services/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
 
-/// Coupon ka card (Phase C13): bara label, shartein, code (dabane par copy), expiry. Teeno tab (available / used / expired)
-/// aur checkout ka picker yahi use karte hain. `action` (jaise "Lagayen" button) picker mein aata hai.
-/// Chhoti screen / bare text size par Wrap / Flexible se kabhi overflow nahi hota.
+/// Coupon card (Phase C13): large label, conditions, code (tap to copy), expiry. All three tabs (available / used / expired)
+/// and the checkout picker use it. `action` (e.g. an "Apply" button) appears in the picker.
+/// Never overflows on small screens / large text sizes thanks to Wrap / Flexible.
 class CouponTile extends StatelessWidget {
   final CouponEntry coupon;
 
-  /// Khatam / istemal ho chuka: dhundla, copy nahi.
+  /// Expired / used: dimmed, no copy.
   final bool dim;
   final Widget? action;
   final VoidCallback? onTap;
@@ -22,16 +22,16 @@ class CouponTile extends StatelessWidget {
   Future<void> _copy(BuildContext context) async {
     HapticFeedback.selectionClick();
     await Clipboard.setData(ClipboardData(text: coupon.code));
-    if (context.mounted) AppScope.read(context).say('Code "${coupon.code}" copy ho gaya.');
+    if (context.mounted) AppScope.read(context).say('Code "${coupon.code}" copied.');
   }
 
   String _expiry() {
     final u = coupon.validUntil;
-    if (u == null) return 'Koi expiry nahi';
+    if (u == null) return 'No expiry';
     final left = u.difference(DateTime.now());
     final date = dateText('${u.year.toString().padLeft(4, '0')}-${u.month.toString().padLeft(2, '0')}-${u.day.toString().padLeft(2, '0')}');
-    if (left.inSeconds <= 0) return 'Expire: $date';
-    return left.inDays < 3 ? '${timeLeftText(left)} ($date tak)' : '$date tak';
+    if (left.inSeconds <= 0) return 'Expired: $date';
+    return left.inDays < 3 ? '${timeLeftText(left)} (until $date)' : 'Until $date';
   }
 
   @override
@@ -151,8 +151,8 @@ class CouponTile extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      'Istemal: ${dateTimeText(c.usedAt)}${c.orderNo.isNotEmpty ? ' - Order #${c.orderNo}' : ''}'
-                      '${c.cancelled || c.saving <= 0 ? '' : ' - bachat ${rs(c.saving)}'}',
+                      'Used: ${dateTimeText(c.usedAt)}${c.orderNo.isNotEmpty ? ' - Order #${c.orderNo}' : ''}'
+                      '${c.cancelled || c.saving <= 0 ? '' : ' - saved ${rs(c.saving)}'}',
                       style: const TextStyle(color: kMuted, fontSize: 12.5),
                     ),
                   ),
@@ -166,7 +166,7 @@ class CouponTile extends StatelessWidget {
                 if (c.usable == true && c.saving > 0)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text('Is cart par ${rs(c.saving)} ki bachat',
+                    child: Text('You save ${rs(c.saving)} on this cart',
                         style: const TextStyle(color: kGreen, fontWeight: FontWeight.w800, fontSize: 13)),
                   ),
                 if (blocked && c.reason.isNotEmpty)

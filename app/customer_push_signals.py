@@ -1,21 +1,21 @@
 """
-Customer ko order status ki PUSH (app band ho tab bhi) - Customer app Phase C2.
+PUSH of order status to the customer (even when the app is closed) - Customer app Phase C2.
 
-Kab jati hai (order ka customer, agar us ne customer app mein login karke push token register kiya ho):
-  SaleOrder.status      confirmed          -> 'Order qubool ho gaya' (accept)
-                        cancelled          -> 'Order qubool nahi hua' (vendor ne reject, wajah ke saath)
-                                              ya 'Order cancel ho gaya' (wajah ke baghair: customer / admin cancel)
-                        ready              -> 'Order tayyar hai'
-                        delivered          -> 'Order pahunch gaya'
-  DeliveryInfo.status   assigned           -> 'Rider mil gaya' (rider assign hua / badla)
-                        picked_up/in_transit -> 'Order raste mein hai' (dono ke liye ek hi push)
+When it is sent (to the order's customer, if they logged in to the customer app and registered a push token):
+  SaleOrder.status      confirmed          -> 'Order accepted'
+                        cancelled          -> 'Order not accepted' (rejected by the vendor, with a reason)
+                                              or 'Order cancelled' (without a reason: cancelled by customer / admin)
+                        ready              -> 'Order is ready'
+                        delivered          -> 'Order delivered'
+  DeliveryInfo.status   assigned           -> 'Rider assigned' (rider assigned / changed)
+                        picked_up/in_transit -> 'Order is on the way' (one push for both)
 
-Same pattern jo order_status_emails.py aur rider_push_signals.py ka hai: status kahin se bhi badle (vendor app,
-vendor panel, admin, rider app, customer cancel) - signal pakad leta hai, purane views mein koi tabdeeli nahi.
-Push transaction commit hone ke baad, background thread mein jati hai. Koi bhi ghalti sirf log hoti hai:
-order ka status badalna kabhi nahi rukta (har receiver try/except mein hai).
+Same pattern as order_status_emails.py and rider_push_signals.py: however the status changes (vendor app,
+vendor panel, admin, rider app, customer cancel) - the signal catches it, no change in the old views.
+The push is sent after the transaction commit, in a background thread. Any error is only logged:
+changing the order status is never blocked (every receiver is inside try/except).
 
-NOTE: doosre signals apne `_old_status` / `_push_old_*` use karte hain; yahan alag naam (`_cpush_old_*`) taake takrao na ho.
+NOTE: other signals use their own `_old_status` / `_push_old_*`; a separate name (`_cpush_old_*`) is used here to avoid a clash.
 """
 import logging
 
@@ -26,13 +26,13 @@ from . import customer_push
 
 logger = logging.getLogger(__name__)
 
-# SaleOrder.status -> event (cancelled ka event wajah dekh kar neeche tay hota hai)
+# SaleOrder.status -> event (the event for cancelled is decided below from the reason)
 ORDER_EVENTS = {
     'confirmed': 'order_accepted',
     'ready': 'order_ready',
     'delivered': 'order_delivered',
 }
-# DeliveryInfo.status -> event (picked_up aur in_transit dono "raste mein": ek hi event, ek hi push)
+# DeliveryInfo.status -> event (picked_up and in_transit both mean "on the way": one event, one push)
 DELIVERY_EVENTS = {
     'picked_up': 'order_on_the_way',
     'in_transit': 'order_on_the_way',
@@ -40,7 +40,7 @@ DELIVERY_EVENTS = {
 
 
 def order_event_for(status, reject_reason=''):
-    """SaleOrder ke naye status par kaun sa push event? None = push nahi."""
+    """Which push event for the new SaleOrder status? None = no push."""
     if status == 'cancelled':
         return 'order_rejected' if (reject_reason or '').strip() else 'order_cancelled'
     return ORDER_EVENTS.get(status)
@@ -57,7 +57,7 @@ def _register():
                 instance._cpush_old_status = (sender.objects.filter(pk=instance.pk)
                                               .values_list('status', flat=True).first())
         except Exception:
-            logger.exception('Customer push: purana order status nahi parh saka')
+            logger.exception('Customer push: could not read the old order status')
 
     @receiver(post_save, sender=SaleOrder, weak=False, dispatch_uid='customer_push_order_post')
     def _order_status_changed(sender, instance, created, **kwargs):
@@ -79,7 +79,7 @@ def _register():
                 instance._cpush_old = (sender.objects.filter(pk=instance.pk)
                                        .values_list('status', 'rider_id').first() or (None, None))
         except Exception:
-            logger.exception('Customer push: purani delivery nahi parh saka')
+            logger.exception('Customer push: could not read the old delivery')
 
     @receiver(post_save, sender=DeliveryInfo, weak=False, dispatch_uid='customer_push_delivery_post')
     def _delivery_changed(sender, instance, created, **kwargs):
@@ -89,8 +89,8 @@ def _register():
             old_status, old_rider = getattr(instance, '_cpush_old', (None, None))
             if instance.status == 'assigned' and instance.rider_id:
                 if old_status == 'assigned' and old_rider == instance.rider_id:
-                    return                  # rider wahi, status wahi: dobara push nahi
-                # rider badle to naya push (dedupe key mein rider shamil)
+                    return                  # same rider, same status: no second push
+                # a new push if the rider changes (the rider is part of the dedupe key)
                 customer_push.notify_order_event(instance.sale_order_id, 'rider_assigned',
                                                  dedupe_extra=str(instance.rider_id))
                 return

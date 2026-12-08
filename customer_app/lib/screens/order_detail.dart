@@ -23,10 +23,10 @@ import 'order_track.dart';
 import 'rate_order_screen.dart';
 import '../widgets/stars.dart';
 
-/// Order ka poora detail (Phase C9): status, timeline, rider, store (call), items, bill, payment, address,
-/// cancel (wajah ke sath), dobara order (cart mein), address badalna, receipt share.
-/// Chal raha order ho to har 20 second mein khud taza hota hai. Wapas jate waqt `true` deta hai agar kuch badla ho
-/// (list taza karne ke liye).
+/// Full order details (Phase C9): status, timeline, rider, store (call), items, bill, payment, address,
+/// cancel (with a reason), reorder (into the cart), change address, share receipt.
+/// While an order is active it refreshes itself every 20 seconds. On going back it returns `true` if anything changed
+/// (so the list can refresh).
 class OrderDetailScreen extends StatefulWidget {
   final int orderId;
   final String orderNo;
@@ -40,11 +40,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   OrderDetail? _d;
   ApiException? _error;
   bool _loading = true;
-  bool _busy = false; // cancel / reorder / address chal raha hai
+  bool _busy = false; // cancel / reorder / address change in progress
   bool _changed = false;
   Timer? _timer;
   int _seq = 0;
-  int _seenVersion = -1; // AppState.ordersVersion: push aane par detail chupke se taza
+  int _seenVersion = -1; // AppState.ordersVersion: quietly refresh the detail when a push arrives
 
   @override
   void initState() {
@@ -81,7 +81,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     try {
       final d = await Api.orderDetail(widget.orderId);
       if (!mounted || seq != _seq) return;
-      if (_d != null && _d!.status != d.status) _changed = true; // list mein bhi status badla hoga
+      if (_d != null && _d!.status != d.status) _changed = true; // the status in the list must have changed too
       setState(() {
         _d = d;
         _loading = false;
@@ -95,14 +95,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       }
       setState(() {
         _loading = false;
-        if (_d == null) _error = e; // purana detail dikhta rahe, net ka masla ho to
+        if (_d == null) _error = e; // keep showing the old detail if it is a network problem
       });
     }
   }
 
   void _say(String m) => AppScope.read(context).say(m);
 
-  // ------------------------------------------------------------------ kaam
+  // ------------------------------------------------------------------ actions
 
   Future<void> _cancel() async {
     final d = _d;
@@ -117,11 +117,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _d = nd;
         _changed = true;
       });
-      _say('Order #${nd.orderNo} cancel ho gaya.');
+      _say('Order #${nd.orderNo} cancelled.');
     } on ApiException catch (e) {
       if (!mounted) return;
       _say(e.message);
-      _load(silent: true); // shayad status badal gaya ho
+      _load(silent: true); // the status may have changed
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -141,14 +141,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         final replace = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('Cart mein pehle se maal hai'),
-            content: const Text('Purana cart hata kar is order ka maal cart mein daalein?'),
+            title: const Text('Your cart already has items'),
+            content: const Text('Replace the old cart with the items from this order?'),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nahi')),
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
               FilledButton(
                 style: FilledButton.styleFrom(minimumSize: const Size(90, 44)),
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Haan, badlein'),
+                child: const Text('Yes, replace'),
               ),
             ],
           ),
@@ -163,22 +163,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         await showDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: Text('${r.added} item cart mein aa gaye'),
+            title: Text('Items added to your cart: ${r.added}'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Kuch cheezen kam ya available nahi thin:', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const Text('Some items were reduced or unavailable:', style: TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   for (final line in [...r.skipped, ...r.reduced])
                     Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('• $line')),
                   const SizedBox(height: 6),
-                  const Text('Qeemat aaj ki hai.', style: TextStyle(color: kMuted)),
+                  const Text('Prices are as of today.', style: TextStyle(color: kMuted)),
                 ],
               ),
             ),
-            actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Theek hai'))],
+            actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
           ),
         );
         if (!mounted) return;
@@ -212,7 +212,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _d = nd;
         _changed = true;
       });
-      _say('Delivery address badal gaya.');
+      _say('Delivery address changed.');
     } on ApiException catch (e) {
       if (!mounted) return;
       _say(e.message);
@@ -228,7 +228,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => OrderTrackScreen(orderId: d.id, orderNo: d.orderNo)),
     );
-    if (mounted) _load(silent: true); // deliver ho gaya ho to detail taza
+    if (mounted) _load(silent: true); // the order may have been delivered: refresh the detail
   }
 
   Future<void> _openChat() async {
@@ -237,12 +237,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => OrderChatScreen(orderId: d.id, orderNo: d.orderNo)),
     );
-    if (mounted) _load(silent: true); // na-parhe paighamon ka badge
+    if (mounted) _load(silent: true); // badge for unread messages
   }
 
   Future<void> _call(String phone) async {
     final ok = await openUrl('tel:$phone');
-    if (!ok && mounted) _say('Call nahi ho saki. Number: $phone');
+    if (!ok && mounted) _say('Could not place the call. Number: $phone');
   }
 
   Future<void> _share() async {
@@ -250,8 +250,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (d == null) return;
     final b = StringBuffer()
       ..writeln('${d.store.name} - Order #${d.orderNo}')
-      ..writeln('Waqt: ${dateTimeText(d.createdAt)}')
-      ..writeln('Halat: ${d.statusLabel}')
+      ..writeln('Time: ${dateTimeText(d.createdAt)}')
+      ..writeln('Status: ${d.statusLabel}')
       ..writeln('');
     for (final i in d.items) {
       b.writeln('${i.qtyText} x ${i.name}  =  ${rs(i.lineTotal)}');
@@ -262,13 +262,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (d.bill.discount > 0) b.writeln('Coupon ${d.bill.couponCode}: - ${rs(d.bill.discount)}');
     b
       ..writeln('Delivery: ${d.bill.deliveryFee <= 0 ? 'Free' : rs(d.bill.deliveryFee)}')
-      ..writeln('Kul rakam: ${rs(d.bill.total)}')
+      ..writeln('Total: ${rs(d.bill.total)}')
       ..writeln('Payment: ${d.payment.label}');
     if (d.address.isNotEmpty) b.writeln('Address: ${d.address}');
     try {
       await Share.share(b.toString().trim(), subject: 'Order #${d.orderNo}');
     } catch (_) {
-      if (mounted) _say('Share nahi ho saka.');
+      if (mounted) _say('Could not share.');
     }
   }
 
@@ -288,13 +288,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           actions: [
             if (d != null)
               IconButton(
-                tooltip: 'Madad',
+                tooltip: 'Help',
                 onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
                     builder: (_) => HelpScreen(orderId: d.id, orderNo: d.orderNo))),
                 icon: const Icon(Icons.support_agent_rounded),
               ),
             if (d != null)
-              IconButton(tooltip: 'Receipt share karein', onPressed: _share, icon: const Icon(Icons.ios_share_rounded)),
+              IconButton(tooltip: 'Share receipt', onPressed: _share, icon: const Icon(Icons.ios_share_rounded)),
           ],
         ),
         body: _body(),
@@ -318,11 +318,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       final notFound = e != null && e.status == 404;
       return EmptyState(
         icon: notFound ? Icons.search_off_rounded : (e?.isNetwork == true ? Icons.wifi_off_rounded : Icons.error_outline_rounded),
-        title: notFound ? 'Yeh order nahi mila' : (e?.isNetwork == true ? 'Internet nahi hai' : 'Order nahi khul saka'),
+        title: notFound ? 'Order not found' : (e?.isNetwork == true ? 'No internet connection' : 'Could not load order'),
         message: e?.message,
         action: notFound
-            ? FilledButton(onPressed: () => Navigator.of(context).pop(_changed), child: const Text('Wapas'))
-            : FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+            ? FilledButton(onPressed: () => Navigator.of(context).pop(_changed), child: const Text('Go back'))
+            : FilledButton(onPressed: _load, child: const Text('Try again')),
       );
     }
     return RefreshIndicator(
@@ -381,7 +381,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   Text(d.statusLabel, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: c.fg)),
                   const SizedBox(height: 3),
                   Text(
-                    d.eta.isNotEmpty ? 'Andaza waqt: ${d.eta}' : dateTimeText(d.createdAt),
+                    d.eta.isNotEmpty ? 'Estimated time: ${d.eta}' : dateTimeText(d.createdAt),
                     style: const TextStyle(color: kMuted),
                   ),
                 ],
@@ -393,7 +393,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     );
   }
 
-  /// Live map (rider raste mein ho to) aur support chat ke buttons.
+  /// Live map (when the rider is on the way) and support chat buttons.
   Widget _helpRow(OrderDetail d) {
     final chat = OutlinedButton.icon(
       onPressed: _openChat,
@@ -402,7 +402,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         label: Text(d.chatUnread > 9 ? '9+' : '${d.chatUnread}'),
         child: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
       ),
-      label: const Text('Support se chat'),
+      label: const Text('Chat with support'),
     );
     if (!d.trackable) return SizedBox(width: double.infinity, child: chat);
     return Column(
@@ -411,7 +411,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         FilledButton.icon(
           onPressed: _openTrack,
           icon: const Icon(Icons.map_rounded),
-          label: const Text('Rider ko map par dekhein'),
+          label: const Text('See rider on map'),
         ),
         const SizedBox(height: 8),
         chat,
@@ -421,13 +421,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   Widget _endNotice(OrderDetail d) {
     if (d.rejected) {
-      final why = d.rejectReason.isNotEmpty ? 'Wajah: ${d.rejectReason}. ' : '';
+      final why = d.rejectReason.isNotEmpty ? 'Reason: ${d.rejectReason}. ' : '';
       return NoticeCard(level: NoticeLevel.error, text: '$why${d.refundNote}'.trim());
     }
-    return const NoticeCard(level: NoticeLevel.warn, text: 'Yeh order cancel ho chuka hai.');
+    return const NoticeCard(level: NoticeLevel.warn, text: 'This order has been cancelled.');
   }
 
-  /// Delivered order: "Rating dein" ya "Aap ki rating" (Phase C14).
+  /// Delivered order: "Rate" or "Your rating" (Phase C14).
   Widget _rateCard(OrderDetail d) {
     final rated = d.rated;
     return Container(
@@ -445,17 +445,17 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(rated ? 'Aap ne rating de di hai' : 'Order kaisa raha?',
+                Text(rated ? 'You have rated this order' : 'How was your order?',
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: kInk)),
-                Text(rated ? 'Shukriya! Apni rating dekh sakte hain.' : 'Store aur rider ko rating dein.',
+                Text(rated ? 'Thank you! You can view your rating.' : 'Rate the store and the rider.',
                     style: const TextStyle(color: kMuted, fontSize: 12.5)),
               ],
             ),
           ),
           const SizedBox(width: 8),
           rated
-              ? OutlinedButton(onPressed: () => _openRate(d), child: const Text('Dekhein'))
-              : FilledButton(onPressed: () => _openRate(d), child: const Text('Rating dein')),
+              ? OutlinedButton(onPressed: () => _openRate(d), child: const Text('View'))
+              : FilledButton(onPressed: () => _openRate(d), child: const Text('Rate')),
         ],
       ),
     );
@@ -466,7 +466,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       MaterialPageRoute<bool>(builder: (_) => RateOrderScreen(orderId: d.id, orderNo: d.orderNo)),
     );
     if (!mounted) return;
-    // Rating di gayi ho (ya web se pehle de di thi): detail chupke se taza (rated flag badle).
+    // Rating was given (or given earlier on the web): quietly refresh the detail (the rated flag changes).
     _load(silent: true);
     if (done == true) _changed = true;
   }
@@ -481,7 +481,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Order ka safar', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: kInk)),
+            const Text('Order progress', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: kInk)),
             const SizedBox(height: 10),
             for (var i = 0; i < steps.length; i++)
               _StepRow(step: steps[i], last: i == steps.length - 1, bad: end && steps[i].current),
@@ -500,7 +500,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         trailing: r.phone.isEmpty
             ? null
             : IconButton.filled(
-                tooltip: 'Rider ko call',
+                tooltip: 'Call rider',
                 style: IconButton.styleFrom(backgroundColor: kGreen),
                 onPressed: () => _call(r.phone),
                 icon: const Icon(Icons.call_rounded),
@@ -574,7 +574,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             if (b.discount > 0) _BillLine(b.couponCode.isEmpty ? 'Discount' : 'Coupon ${b.couponCode}', '- ${rs(b.discount)}', color: kGreen),
             _BillLine('Delivery', b.deliveryFee <= 0 ? 'Free' : rs(b.deliveryFee), color: b.deliveryFee <= 0 ? kGreen : null),
             const Divider(height: 18),
-            _BillLine('Kul rakam', rs(b.total), big: true),
+            _BillLine('Total', rs(b.total), big: true),
           ],
         ),
       ),
@@ -606,14 +606,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text('Payment is number par bhejein: ${p.number}',
+                      child: Text('Send the payment to this number: ${p.number}',
                           style: const TextStyle(color: kOrangeDark, fontWeight: FontWeight.w700)),
                     ),
                     IconButton(
                       tooltip: 'Copy',
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: p.number));
-                        _say('Number copy ho gaya.');
+                        _say('Number copied.');
                       },
                       icon: const Icon(Icons.copy_rounded, size: 18, color: kOrange),
                     ),
@@ -640,15 +640,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(d.isPickup ? 'Store se pickup' : 'Delivery address',
+                  Text(d.isPickup ? 'Store pickup' : 'Delivery address',
                       style: const TextStyle(fontWeight: FontWeight.w900, color: kInk)),
                   const SizedBox(height: 3),
-                  Text(d.isPickup ? 'Order aap khud store se lenge.' : d.address, style: const TextStyle(color: kMuted, height: 1.3)),
+                  Text(d.isPickup ? 'You will pick up the order from the store yourself.' : d.address, style: const TextStyle(color: kMuted, height: 1.3)),
                 ],
               ),
             ),
             if (d.canEditAddress && d.addresses.isNotEmpty)
-              TextButton(onPressed: _busy ? null : _changeAddress, child: const Text('Badlein')),
+              TextButton(onPressed: _busy ? null : _changeAddress, child: const Text('Change')),
           ],
         ),
       ),
@@ -673,7 +673,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFB91C1C), side: const BorderSide(color: Color(0xFFFCA5A5))),
                     onPressed: _busy ? null : _cancel,
-                    child: const Text('Cancel karein'),
+                    child: const Text('Cancel order'),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -681,7 +681,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               if (d.canReorder)
                 Expanded(
                   flex: d.canCancel ? 1 : 2,
-                  child: BusyButton(label: 'Dobara order', icon: Icons.replay_rounded, busy: _busy, onPressed: _reorder),
+                  child: BusyButton(label: 'Order again', icon: Icons.replay_rounded, busy: _busy, onPressed: _reorder),
                 ),
             ],
           ),
@@ -691,7 +691,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 }
 
-// ---------------------------------------------------------------------- chhote hisse
+// ---------------------------------------------------------------------- small parts
 
 class _StepRow extends StatelessWidget {
   final OrderTimelineStep step;
@@ -774,7 +774,7 @@ class _BillLine extends StatelessWidget {
   }
 }
 
-/// Cancel ki wajah chunne ka dialog. Wajah (text) wapas deta hai; "Wapas" par null.
+/// Dialog for choosing a cancel reason. Returns the reason (text); null on "Go back".
 class _CancelDialog extends StatefulWidget {
   const _CancelDialog();
 
@@ -784,11 +784,11 @@ class _CancelDialog extends StatefulWidget {
 
 class _CancelDialogState extends State<_CancelDialog> {
   static const List<String> _reasons = [
-    'Galti se order ho gaya',
-    'Address ghalat tha',
-    'Intezar nahi kar sakta',
-    'Qeemat theek nahi lagi',
-    'Doosri wajah',
+    'Ordered by mistake',
+    'Wrong address',
+    'Cannot wait',
+    'Did not like the price',
+    'Other reason',
   ];
   String _picked = _reasons.first;
   final TextEditingController _other = TextEditingController();
@@ -803,13 +803,13 @@ class _CancelDialogState extends State<_CancelDialog> {
   Widget build(BuildContext context) {
     final other = _picked == _reasons.last;
     return AlertDialog(
-      title: const Text('Order cancel karein?'),
+      title: const Text('Cancel order?'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Wajah batayein:', style: TextStyle(color: kMuted)),
+            const Text('Tell us why:', style: TextStyle(color: kMuted)),
             for (final r in _reasons)
               InkWell(
                 borderRadius: BorderRadius.circular(10),
@@ -831,27 +831,27 @@ class _CancelDialogState extends State<_CancelDialog> {
                 controller: _other,
                 maxLength: 150,
                 maxLines: 2,
-                decoration: const InputDecoration(hintText: 'Wajah likhein (zaroori nahi)'),
+                decoration: const InputDecoration(hintText: 'Enter a reason (optional)'),
               ),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Wapas')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Go back')),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB91C1C), minimumSize: const Size(120, 44)),
           onPressed: () {
             final text = other && _other.text.trim().isNotEmpty ? _other.text.trim() : _picked;
             Navigator.pop(context, text);
           },
-          child: const Text('Cancel karein'),
+          child: const Text('Cancel order'),
         ),
       ],
     );
   }
 }
 
-/// Order ka delivery address chunne ki sheet (customer ke saved addresses).
+/// Sheet for choosing the order's delivery address (the customer's saved addresses).
 class _AddressSheet extends StatefulWidget {
   final List<CheckoutAddress> addresses;
   final String current;
@@ -874,9 +874,9 @@ class _AddressSheetState extends State<_AddressSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Delivery address chunein', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: kInk)),
+            const Text('Choose delivery address', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: kInk)),
             const SizedBox(height: 4),
-            const Text('Store ke qubool karne se pehle hi badal sakte hain.', style: TextStyle(color: kMuted)),
+            const Text('You can change it only before the store accepts the order.', style: TextStyle(color: kMuted)),
             const SizedBox(height: 10),
             Flexible(
               child: ListView(
@@ -915,7 +915,7 @@ class _AddressSheetState extends State<_AddressSheet> {
             const SizedBox(height: 8),
             FilledButton(
               onPressed: _picked == null ? null : () => Navigator.pop(context, list.firstWhere((a) => a.id == _picked)),
-              child: const Text('Yeh address lagayein'),
+              child: const Text('Use this address'),
             ),
           ],
         ),

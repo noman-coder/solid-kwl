@@ -1,29 +1,29 @@
 """
-Customer Android app ki JSON API - Phase C15: Profile, addresses, password, account delete.
+Customer Android app JSON API - Phase C15: Profile, addresses, password, account delete.
 
-Endpoints (sab `api/customer/...`, sab LOGIN zaroori - guest ko 401 code=auth):
-    GET/POST  profile/                 naam, email, gender, date of birth. Phone yahan nahi badalta (OTP wala kaam, alag phase).
-    GET/POST  addresses/               list / naya address. Pehla address khud default.
-    PUT/DELETE addresses/<id>/         badlo / hatao (default hataya to sab se naya default ban jata hai).
-    POST      addresses/<id>/default/  default banao.
+Endpoints (all under `api/customer/...`, all require LOGIN - a guest gets 401 code=auth):
+    GET/POST  profile/                 name, email, gender, date of birth. The phone number is not changed here (that needs OTP, separate phase).
+    GET/POST  addresses/               list / new address. The first address becomes the default automatically.
+    PUT/DELETE addresses/<id>/         edit / remove (if the default is removed, the newest address becomes the default).
+    POST      addresses/<id>/default/  make default.
     POST      password/                {current_password, new_password, confirm_password?, push_token?}
-                                       Kamyabi par purane SAARE token band (doosre phone logout), is phone ke liye naya token wapas.
-    POST      delete-account/          {password, confirm: true}. Web wale hi qaide: password, active order par rok, data saaf.
+                                       On success ALL old tokens stop working (other phones are logged out); a new token is returned for this phone.
+    POST      delete-account/          {password, confirm: true}. Same rules as the web: password, blocked by active orders, data wiped.
 
-Logic naya nahi likha, maujooda hi reuse hai:
-    views_customer_api : _make_token (password badalne par token ka `pv` badal jata hai -> purane token khud band),
-                         _customer_json, is_valid_phone / normalize_phone, password_errors (register jaisi policy)
-    views_account_deletion : wipe_customer_account, customer_has_active_orders (web aur app dono ek hi code se)
-    views_customer_checkout : _address_json (checkout inhi addresses ko dikhata hai, is liye naya address wahan nazar aata hai)
+No new logic was written; existing code is reused:
+    views_customer_api : _make_token (changing the password changes the token's `pv`, so old tokens stop working),
+                         _customer_json, is_valid_phone / normalize_phone, password_errors (same policy as register)
+    views_account_deletion : wipe_customer_account, customer_has_active_orders (web and app share the same code)
+    views_customer_checkout : _address_json (checkout shows these same addresses, so a new address appears there)
 
 Rules:
-- Sirf apna data: doosre customer ka address -> 404 (`address_not_found`), kabhi nahi chhuta.
-- Password badalne / account delete par galat password ki hadd 5 koshish / 10 minute (web jaisi), phir 429.
-- Address: naam >= 3 harf, phone sahi (03XXXXXXXXX), address >= 5 harf, shehar zaroori; ek customer ke zyada se zyada 10.
-- Default address badalne par `Customer.address` (jo vendor / rider / web dekhte hain) bhi usi se sync - web `update_delivery_address` jaisa.
-- Address ke saath lat/lng nahi rakhte (model mein column nahi, "Database: koi nahi"): map pin / GPS `api/customer/location/` se
-  profile ki delivery location set karta hai (nazdeeki stores / faasle ke liye).
-- Koi migration nahi.
+- Own data only: another customer's address -> 404 (`address_not_found`), never exposed.
+- Changing the password / deleting the account: wrong-password limit is 5 tries / 10 minutes (same as the web), then 429.
+- Address: name >= 3 characters, valid phone (03XXXXXXXXX), address >= 5 characters, city required; at most 10 per customer.
+- Changing the default address also syncs `Customer.address` (which vendor / rider / web see) - like the web `update_delivery_address`.
+- Addresses do not store lat/lng (no column in the model, "Database: none"): the map pin / GPS sets the profile's
+  delivery location via `api/customer/location/` (used for nearby stores / distance).
+- No migration.
 """
 import logging
 import re
@@ -72,7 +72,7 @@ def _addresses_json(customer):
 
 
 def _sync_customer_address(customer):
-    """Default address ka text `Customer.address` mein (web update_delivery_address jaisa); koi address na bache to khali."""
+    """Store the default address text in `Customer.address` (like the web update_delivery_address); empty if no address is left."""
     a = (CustomerAddress.objects.filter(customer=customer, is_default=True).first()
          or CustomerAddress.objects.filter(customer=customer).order_by('-created_at', '-id').first())
     if a is not None and not a.is_default:
@@ -82,18 +82,18 @@ def _sync_customer_address(customer):
 
 
 def _check_password_tries(profile, scope):
-    """(blocked, key, tries). Galat password ki hadd: web delete-account wali (5 / 10 minute)."""
+    """(blocked, key, tries). Wrong-password limit: same as the web delete-account (5 / 10 minutes)."""
     key = f'customer_{scope}_pw:{profile.user_id}'
     tries = cache.get(key, 0)
     return tries >= MAX_PASSWORD_TRIES, key, tries
 
 
 def _too_many():
-    return _err('Bohat zyada ghalat koshishen. 10 minute baad dobara try karein.', 429, code='rate_limited')
+    return _err('Too many incorrect attempts. Please try again in 10 minutes.', 429, code='rate_limited')
 
 
 def _validate_address(d, current=None):
-    """(clean dict, error_response). Poora address (POST) ya badlao (PUT) dono isi se."""
+    """(clean dict, error_response). Used for both a full address (POST) and an edit (PUT)."""
     def pick(key, limit):
         if key in d:
             return _s(d, key, limit)
@@ -101,25 +101,25 @@ def _validate_address(d, current=None):
 
     atype = (pick('address_type', 10) or (current.address_type if current else 'home')).lower()
     if atype not in ADDRESS_TYPES:
-        return None, _err('Address ki qism ghalat hai.', code='type')
+        return None, _err('Invalid address type.', code='type')
     full_name = pick('full_name', 100)
     phone_raw = pick('phone', 20)
     line1 = pick('address_line_1', 255)
     city = pick('city', 100)
     if len(full_name) < 3:
-        return None, _err('Poora naam likhein', code='name')
+        return None, _err('Please enter your full name.', code='name')
     if not phone_raw or not is_valid_phone(phone_raw):
-        return None, _err('Sahi phone number likhein (03XXXXXXXXX)', code='phone')
+        return None, _err('Please enter a valid phone number (03XXXXXXXXX).', code='phone')
     if len(line1) < 5:
-        return None, _err('Poora address likhein', code='address')
+        return None, _err('Please enter your full address.', code='address')
     if not city:
-        return None, _err('Shehar likhein', code='city')
+        return None, _err('Please enter your city.', code='city')
     alt_raw = pick('alternate_phone', 20) or ''
     if alt_raw and not is_valid_phone(alt_raw):
-        return None, _err('Doosra phone number sahi likhein (03XXXXXXXXX)', code='alternate_phone')
+        return None, _err('Please enter a valid alternate phone number (03XXXXXXXXX).', code='alternate_phone')
     postal = pick('postal_code', 10) or ''
     if postal and not re.fullmatch(r'[0-9A-Za-z -]{3,10}', postal):
-        return None, _err('Postal code ghalat hai.', code='postal_code')
+        return None, _err('Invalid postal code.', code='postal_code')
     return {
         'address_type': atype, 'full_name': full_name, 'phone': normalize_phone(phone_raw),
         'alternate_phone': normalize_phone(alt_raw) if alt_raw else None,
@@ -130,14 +130,14 @@ def _validate_address(d, current=None):
 
 def _address_or_404(profile, pk):
     a = CustomerAddress.objects.filter(pk=pk, customer=profile.customer).first()
-    return a, (None if a else _err('Yeh address nahi mila.', 404, code='address_not_found'))
+    return a, (None if a else _err('Address not found.', 404, code='address_not_found'))
 
 
 # ---------------------------------------------------------------- profile/
 
 @customer_api(['GET', 'POST'])
 def api_profile(request, profile):
-    """GET: apni profile. POST: naam / email / gender / date_of_birth badlo (jo bheja wahi badalta hai)."""
+    """GET: your profile. POST: change name / email / gender / date_of_birth (only the fields sent are changed)."""
     if request.method == 'GET':
         return JsonResponse({'ok': True, 'profile': _profile_json(profile)})
 
@@ -146,21 +146,21 @@ def api_profile(request, profile):
     name = _s(d, 'name', 100) if 'name' in d else customer.name
     email = _s(d, 'email', 100).lower() if 'email' in d else (customer.email or '')
     if len(name) < 3:
-        return _err('Poora naam likhein', code='name')
+        return _err('Please enter your full name.', code='name')
     if not email:
-        return _err('Email zaroori hai (OTP ke liye)', code='email')
+        return _err('Email is required (for OTP).', code='email')
     try:
         validate_email(email)
     except ValidationError:
-        return _err('Sahi email likhein', code='email')
+        return _err('Please enter a valid email address.', code='email')
     if email != (customer.email or '').lower() and User.objects.filter(email__iexact=email).exclude(pk=user.pk).exists():
-        return _err('Yeh email pehle se registered hai.', 409, code='email_exists')
+        return _err('This email is already registered.', 409, code='email_exists')
 
     gender = profile.gender
     if 'gender' in d:
         g = _s(d, 'gender', 10).lower()
         if g and g not in GENDERS:
-            return _err('Gender ghalat hai.', code='gender')
+            return _err('Invalid gender.', code='gender')
         gender = g or None
     dob = profile.date_of_birth
     if 'date_of_birth' in d:
@@ -169,10 +169,10 @@ def api_profile(request, profile):
             try:
                 dob = datetime.strptime(raw, '%Y-%m-%d').date()
             except ValueError:
-                return _err('Tareekh-e-paidaish sahi likhein (saal-mahina-din).', code='date_of_birth')
+                return _err('Please enter a valid date of birth (YYYY-MM-DD).', code='date_of_birth')
             today = date.today()
             if dob > today or dob.year < today.year - 120:
-                return _err('Tareekh-e-paidaish sahi likhein.', code='date_of_birth')
+                return _err('Please enter a valid date of birth.', code='date_of_birth')
         else:
             dob = None
 
@@ -189,14 +189,14 @@ def api_profile(request, profile):
             fields.append('email_verified')
         profile.save(update_fields=fields)
     profile.customer.refresh_from_db()
-    return JsonResponse({'ok': True, 'profile': _profile_json(profile), 'message': 'Profile save ho gayi.'})
+    return JsonResponse({'ok': True, 'profile': _profile_json(profile), 'message': 'Profile saved.'})
 
 
 # ---------------------------------------------------------------- addresses/
 
 @customer_api(['GET', 'POST'])
 def api_addresses(request, profile):
-    """GET: addresses (default pehle). POST: naya address (pehla ho ya is_default=true ho to default)."""
+    """GET: addresses (default first). POST: new address (becomes default if it is the first one or is_default=true)."""
     customer = profile.customer
     if request.method == 'GET':
         return JsonResponse({'ok': True, 'addresses': _addresses_json(customer), 'max': MAX_ADDRESSES})
@@ -208,19 +208,19 @@ def api_addresses(request, profile):
     with transaction.atomic():
         existing = CustomerAddress.objects.select_for_update().filter(customer=customer).count()
         if existing >= MAX_ADDRESSES:
-            return _err(f'Zyada se zyada {MAX_ADDRESSES} addresses ho sakte hain. Koi purana hata dein.',
+            return _err(f'You can save up to {MAX_ADDRESSES} addresses. Please remove an old one first.',
                         409, code='too_many')
         want_default = d.get('is_default') in (True, 'true', 'True', '1', 1, 'on')
         a = CustomerAddress.objects.create(customer=customer, is_default=want_default or existing == 0, **clean)
         if a.is_default:
             _sync_customer_address(customer)
     return JsonResponse({'ok': True, 'address': _address_json(a), 'addresses': _addresses_json(customer),
-                         'message': 'Address save ho gaya.'}, status=201)
+                         'message': 'Address saved.'}, status=201)
 
 
 @customer_api(['PUT', 'POST', 'DELETE'])
 def api_address_detail(request, profile, pk):
-    """PUT (ya POST): address badlo. DELETE: hatao. Doosre customer ka address 404."""
+    """PUT (or POST): edit address. DELETE: remove. Another customer's address returns 404."""
     customer = profile.customer
     a, err = _address_or_404(profile, pk)
     if err:
@@ -232,7 +232,7 @@ def api_address_detail(request, profile, pk):
             a.delete()
             if was_default:
                 _sync_customer_address(customer)
-        return JsonResponse({'ok': True, 'addresses': _addresses_json(customer), 'message': 'Address hata diya.'})
+        return JsonResponse({'ok': True, 'addresses': _addresses_json(customer), 'message': 'Address removed.'})
 
     d = _data(request)
     clean, err = _validate_address(d, current=a)
@@ -247,7 +247,7 @@ def api_address_detail(request, profile, pk):
         if a.is_default:
             _sync_customer_address(customer)
     return JsonResponse({'ok': True, 'address': _address_json(a), 'addresses': _addresses_json(customer),
-                         'message': 'Address save ho gaya.'})
+                         'message': 'Address saved.'})
 
 
 @customer_api(['POST'])
@@ -260,15 +260,15 @@ def api_address_default(request, profile, pk):
         a.save()
         _sync_customer_address(profile.customer)
     return JsonResponse({'ok': True, 'addresses': _addresses_json(profile.customer),
-                         'message': 'Default address badal diya.'})
+                         'message': 'Default address updated.'})
 
 
 # ---------------------------------------------------------------- password/
 
 @customer_api(['POST'])
 def api_password(request, profile):
-    """Password badlo. Kamyabi par purane saare token band (doosre phone dobara login karenge); `token` is phone ke liye naya.
-    `push_token` (is phone ka) ke ilawa baqi phones ke push token bhi hat jate hain."""
+    """Change password. On success all old tokens stop working (other phones must log in again); `token` is the new one for this phone.
+    Push tokens of all other phones are removed too, except `push_token` (this phone's)."""
     user = profile.user
     blocked, key, tries = _check_password_tries(profile, 'change')
     if blocked:
@@ -280,11 +280,11 @@ def api_password(request, profile):
     confirm = d.get('confirm_password')
     if not current or not user.check_password(current):
         cache.set(key, tries + 1, LOCK_SECONDS)
-        return _err('Maujooda password ghalat hai.', 400, code='bad_password')
+        return _err('Your current password is incorrect.', 400, code='bad_password')
     if confirm is not None and confirm != new:
-        return _err('Dono naye password aik jaise likhein.', code='password')
+        return _err('The two new passwords do not match.', code='password')
     if new == current:
-        return _err('Naya password purane se alag rakhein.', code='password')
+        return _err('Your new password must be different from the old one.', code='password')
     errors = password_errors(new, (profile.customer.name, profile.customer.contact_number, user.email, user.username))
     if errors:
         return _err(errors[0], code='password')
@@ -297,14 +297,14 @@ def api_password(request, profile):
         (qs.exclude(token=keep) if keep else qs).delete()
     cache.delete(key)
     return JsonResponse({'ok': True, 'token': _make_token(profile),
-                         'message': 'Password badal gaya. Doosre phones par dobara login karna hoga.'})
+                         'message': 'Password changed. You will need to log in again on your other phones.'})
 
 
 # ---------------------------------------------------------------- delete-account/
 
 @customer_api(['POST'])
 def api_delete_account(request, profile):
-    """Account hamesha ke liye hatao (web jaisa): password + confirm, active order par rok, personal data saaf."""
+    """Delete the account permanently (like the web): password + confirm, blocked by active orders, personal data wiped."""
     user = profile.user
     blocked, key, tries = _check_password_tries(profile, 'delete')
     if blocked:
@@ -312,19 +312,19 @@ def api_delete_account(request, profile):
 
     d = _data(request)
     if d.get('confirm') not in (True, 'true', 'True', '1', 1, 'on'):
-        return _err('Account hatane ki tasdeeq karein.', code='confirm')
+        return _err('Please confirm that you want to delete your account.', code='confirm')
     password = d.get('password') if isinstance(d.get('password'), str) else ''
     if not password or not user.check_password(password):
         cache.set(key, tries + 1, LOCK_SECONDS)
-        return _err('Password ghalat hai. Account nahi hata.', 400, code='bad_password')
+        return _err('Incorrect password. Your account was not deleted.', 400, code='bad_password')
     cache.delete(key)
 
     if customer_has_active_orders(profile.customer):
-        return _err('Aap ka order abhi chal raha hai. Deliver ya cancel hone ke baad account hataein.',
+        return _err('You have an order in progress. Please delete your account after it is delivered or cancelled.',
                     409, code='active_order')
     try:
         wipe_customer_account(user)
     except Exception:
         logger.exception('Customer app account deletion failed')
-        return _err('Kuch masla aa gaya. Account nahi hata. Support se rabta karein.', 500, code='server')
-    return JsonResponse({'ok': True, 'message': 'Aap ka account aur zaati data hata diya gaya hai.'})
+        return _err('Something went wrong. Your account was not deleted. Please contact support.', 500, code='server')
+    return JsonResponse({'ok': True, 'message': 'Your account and personal data have been deleted.'})

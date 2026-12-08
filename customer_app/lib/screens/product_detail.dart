@@ -18,7 +18,7 @@ import '../widgets/product_mini.dart';
 import '../widgets/skeleton.dart';
 import 'store_detail.dart';
 
-/// Kisi bhi jagah se product ka page kholo (Search, Store page, Home...). `preview` ho to load hote waqt naam / qeemat dikhti hai.
+/// Opens the product page from anywhere (Search, Store page, Home...). If `preview` is given, its name / price show while loading.
 Future<void> openProduct(BuildContext context, int productId, {ProductCard? preview}) {
   return Navigator.of(context).push<void>(
     MaterialPageRoute<void>(builder: (_) => ProductDetailScreen(productId: productId, preview: preview)),
@@ -27,8 +27,8 @@ Future<void> openProduct(BuildContext context, int productId, {ProductCard? prev
 
 const int _kMaxQty = 99;
 
-/// Phase C6: product ka poora page - tasveeren (zoom), offer badge + countdown, qeemat, stock badge, store, milte julte,
-/// qty stepper aur "Cart mein dalein" (Phase C7: cart mein jata hai, guest ke liye phone mein).
+/// Phase C6: full product page - images (zoom), offer badge + countdown, price, stock badge, store, related products,
+/// qty stepper and "Add to cart" (Phase C7: goes to the cart; for guests it is kept on the phone).
 class ProductDetailScreen extends StatefulWidget {
   final int productId;
   final ProductCard? preview;
@@ -83,7 +83,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     } catch (_) {
       if (!mounted || my != _seq) return;
       setState(() {
-        _error = ApiException('Kuch masla aa gaya. Dobara koshish karein.', 0);
+        _error = ApiException('Something went wrong. Please try again.', 0);
         _loading = false;
       });
     }
@@ -103,12 +103,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       await Share.share(text, subject: d.item.card.name);
     } catch (_) {
       await Clipboard.setData(ClipboardData(text: text));
-      if (mounted) _say('Link copy ho gaya.');
+      if (mounted) _say('Link copied.');
     }
   }
 
   Future<void> _addToCart(ProductDetailData d) async {
-    if (_adding) return;                       // double tap par ek hi dafa
+    if (_adding) return;                       // only once on double tap
     setState(() => _adding = true);
     try {
       final ok = await addProductToCart(context, card: d.item.card, qty: _qty, stock: d.maxQty);
@@ -137,11 +137,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             ? const ContentWidth(maxWidth: 720, child: SingleChildScrollView(child: _DetailSkeleton()))
             : EmptyState(
                 icon: _error != null && _error!.isNetwork ? Icons.wifi_off_rounded : Icons.inventory_2_outlined,
-                title: _error != null && _error!.status == 404 ? 'Yeh product nahi mila' : 'Product nahi khul saka',
-                message: _error?.message ?? 'Dobara koshish karein.',
+                title: _error != null && _error!.status == 404 ? 'Product not found' : 'Could not open product',
+                message: _error?.message ?? 'Please try again.',
                 action: _error != null && _error!.status == 404
-                    ? OutlinedButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Wapas'))
-                    : FilledButton(onPressed: _load, child: const Text('Dobara koshish karein')),
+                    ? OutlinedButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Go back'))
+                    : FilledButton(onPressed: _load, child: const Text('Try again')),
               ),
       );
     }
@@ -151,7 +151,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17)),
         actions: [
           FavHeart(kind: FavKind.product, id: p.id, name: p.name, style: FavStyle.plain),
-          IconButton(icon: const Icon(Icons.share_rounded), tooltip: 'Share karein', onPressed: () => _share(d)),
+          IconButton(icon: const Icon(Icons.share_rounded), tooltip: 'Share', onPressed: () => _share(d)),
         ],
       ),
       body: ContentWidth(
@@ -174,7 +174,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     );
   }
 
-  // ---------------------------------------------------------------- tasveeren
+  // ---------------------------------------------------------------- images
 
   Widget _gallery(ProductDetailData d) {
     final p = d.item.card;
@@ -253,15 +253,15 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     );
   }
 
-  // ---------------------------------------------------------------- tafseel
+  // ---------------------------------------------------------------- details
 
   String _offerLeft(DateTime? ends) {
     if (ends == null) return '';
     final left = ends.difference(DateTime.now());
     if (left.isNegative) return '';
-    if (left.inDays >= 1) return 'Offer ${left.inDays} din ${left.inHours % 24} ghante mein khatam';
-    if (left.inHours >= 1) return 'Offer ${left.inHours} ghante ${left.inMinutes % 60} minute mein khatam';
-    return 'Offer ${left.inMinutes.clamp(1, 59)} minute mein khatam';
+    if (left.inDays >= 1) return 'Offer ends in ${left.inDays}d ${left.inHours % 24}h';
+    if (left.inHours >= 1) return 'Offer ends in ${left.inHours}h ${left.inMinutes % 60}m';
+    return 'Offer ends in ${left.inMinutes.clamp(1, 59)} min';
   }
 
   Widget _info(ProductDetailData d) {
@@ -317,7 +317,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   margin: const EdgeInsets.only(bottom: 4),
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(color: kGreenSoft, borderRadius: BorderRadius.circular(8)),
-                  child: Text('${rs(saved)} bachat',
+                  child: Text('You save ${rs(saved)}',
                       style: const TextStyle(color: kGreen, fontSize: 12.5, fontWeight: FontWeight.w800)),
                 ),
             ],
@@ -347,7 +347,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     size: 16, color: stockFg),
                 const SizedBox(width: 6),
                 Flexible(
-                  child: Text(d.stockText.isEmpty ? (d.item.card.inStock ? 'Stock mein hai' : 'Abhi available nahi') : d.stockText,
+                  child: Text(d.stockText.isEmpty ? (d.item.card.inStock ? 'In stock' : 'Currently unavailable') : d.stockText,
                       style: TextStyle(color: stockFg, fontSize: 13, fontWeight: FontWeight.w800)),
                 ),
               ],
@@ -359,7 +359,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               child: NoticeCard(
                 level: NoticeLevel.warn,
                 icon: Icons.storefront_outlined,
-                text: d.store.closedMessage.isEmpty ? '${d.store.name} abhi band hai.' : d.store.closedMessage,
+                text: d.store.closedMessage.isEmpty ? '${d.store.name} is currently closed.' : d.store.closedMessage,
               ),
             ),
           if (!d.servesArea && d.areaMessage.isNotEmpty)
@@ -369,7 +369,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             ),
           if (d.description.isNotEmpty) ...[
             const SizedBox(height: 18),
-            const Text('Tafseel', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk)),
+            const Text('Details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk)),
             const SizedBox(height: 6),
             Text(d.description, style: const TextStyle(fontSize: 14.5, color: kInk, height: 1.45)),
           ],
@@ -430,7 +430,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         children: [
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Text('Milte julte products', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: kInk)),
+            child: Text('Related products', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: kInk)),
           ),
           const SizedBox(height: 10),
           SizedBox(
@@ -454,7 +454,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     );
   }
 
-  // ---------------------------------------------------------------- neeche ki patti: qty + Add
+  // ---------------------------------------------------------------- bottom bar: qty + Add
 
   Widget? _bottomBar(ProductDetailData d) {
     final p = d.item.card;
@@ -462,13 +462,13 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final max = _maxFor(d);
     final String label;
     if (can) {
-      label = 'Cart mein dalein  •  ${rs(p.price * _qty)}';
+      label = 'Add to cart  •  ${rs(p.price * _qty)}';
     } else if (!d.store.isOpen) {
-      label = 'Store abhi band hai';
+      label = 'Store is currently closed';
     } else if (!d.servesArea) {
-      label = 'Is area mein deliver nahi';
+      label = 'Not delivered to this area';
     } else {
-      label = 'Abhi available nahi';
+      label = 'Currently unavailable';
     }
     return Material(
       color: Colors.white,
@@ -490,7 +490,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
-                          tooltip: 'Kam karein',
+                          tooltip: 'Decrease',
                           onPressed: _qty > 1 ? () => setState(() => _qty--) : null,
                           icon: const Icon(Icons.remove_rounded),
                         ),
@@ -501,14 +501,14 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: kInk)),
                         ),
                         IconButton(
-                          tooltip: 'Zyada karein',
+                          tooltip: 'Increase',
                           onPressed: () {
                             if (_qty < max) {
                               setState(() => _qty++);
                             } else {
                               _say(d.maxQty > 0 && d.maxQty < _kMaxQty
-                                  ? 'Itna hi stock hai (${d.maxQty}).'
-                                  : 'Ek dafa mein itna hi mangwa sakte hain.');
+                                  ? 'Only ${d.maxQty} in stock.'
+                                  : 'That is the most you can order at once.');
                             }
                           },
                           icon: const Icon(Icons.add_rounded),
@@ -534,7 +534,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   }
 }
 
-// ---------------------------------------------------------------- chhote widgets
+// ---------------------------------------------------------------- small widgets
 
 class _Tag extends StatelessWidget {
   final String text;
@@ -575,7 +575,7 @@ class _DetailSkeleton extends StatelessWidget {
   }
 }
 
-/// Poori screen par tasveer: ungli se zoom (pinch), swipe se agli tasveer.
+/// Full-screen image: pinch to zoom, swipe for the next image.
 class _ImageViewer extends StatelessWidget {
   final List<ProductImage> images;
   final int start;
@@ -589,7 +589,7 @@ class _ImageViewer extends StatelessWidget {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         elevation: 0,
-        title: const Text('Tasveer', style: TextStyle(color: Colors.white, fontSize: 16)),
+        title: const Text('Image', style: TextStyle(color: Colors.white, fontSize: 16)),
       ),
       body: PageView.builder(
         controller: PageController(initialPage: start),

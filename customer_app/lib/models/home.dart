@@ -1,8 +1,8 @@
 import '../utils.dart';
 
-/// Server ke `api/customer/home/` jawab ke hisse (Phase C4). Sab fields safe parse hote hain (null / ghalat type par crash nahi).
+/// Parts of the server's `api/customer/home/` response (Phase C4). All fields are parsed safely (no crash on null / wrong type).
 
-/// Banner dabane par kya ho: store / stores (filter) / url / none.
+/// What happens when a banner is tapped: store / stores (filter) / url / none.
 class BannerAction {
   final String type;
   final int storeId;
@@ -52,7 +52,7 @@ class StoreType {
       StoreType(id: toI(j['id']), name: s(j['name']), icon: s(j['icon']), count: toI(j['count']));
 }
 
-/// Category / master category ka tile (kind: 'master' ya 'category').
+/// Tile for a category / main category (kind: 'master' or 'category').
 class CategoryTile {
   final int id;
   final String name;
@@ -94,9 +94,9 @@ class StoreCard {
   final int timeMax;
   final String distanceText;
   final bool verified;
-  final bool isNew; // naya store (Phase C5; Home ke card par nahi aata to false)
+  final bool isNew; // new store (Phase C5; false if it is not sent on the Home card)
   final int productCount;
-  final List<String> tags; // top categories (Stores list ke card par)
+  final List<String> tags; // top categories (on the Stores list card)
 
   const StoreCard({
     required this.id,
@@ -297,7 +297,7 @@ class HomeData {
       );
 }
 
-/// `api/customer/areas/`: shehar aur us ke areas.
+/// `api/customer/areas/`: cities and their areas.
 class AreaItem {
   final String name;
   final String label;
@@ -315,7 +315,7 @@ class AreaGroup {
       );
 }
 
-/// GPS bhejne ka jawab: nazdeeki store ke hisab se area ka mashwara.
+/// Response to sending GPS: an area suggestion based on nearby stores.
 class LocationResult {
   final bool saved;
   final String suggestedArea;

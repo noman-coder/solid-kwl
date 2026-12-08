@@ -5,7 +5,7 @@ import '../theme.dart';
 import '../utils.dart';
 import 'net_image.dart';
 
-/// Order ki halat ka rang: (background, text) - deliver = hara, cancel / reject = laal, baqi narangi.
+/// Order state color: (background, text) - delivered = green, cancelled / rejected = red, the rest orange.
 ({Color bg, Color fg}) stageColors(String stage) {
   switch (stage) {
     case OrderStage.delivered:
@@ -40,7 +40,7 @@ IconData stageIcon(String stage) {
   }
 }
 
-/// Chhota rangeen status badge ("Rider raste mein hai").
+/// Small colored status badge ("Rider is on the way").
 class StatusBadge extends StatelessWidget {
   final String stage;
   final String label;
@@ -69,7 +69,7 @@ class StatusBadge extends StatelessWidget {
   }
 }
 
-/// Orders tab ka ek card: store, order no, items, total, status badge, waqt.
+/// One card in the Orders tab: store, order no, items, total, status badge, time.
 class OrderCard extends StatelessWidget {
   final OrderRow order;
   final VoidCallback onTap;

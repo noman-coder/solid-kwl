@@ -1,10 +1,10 @@
-"""Vendor product offers (Phase V13-B): waqt-wale discount ka engine.
+"""Vendor product offers (Phase V13-B): engine for time-limited discounts.
 
-Usool:
-  * Product ki price / discount_percentage / original_price DB mein kabhi nahi badalti.
-  * Customer ko dikhate waqt offer upar se lagta hai: asar = max(product ka apna discount, offer %). Do discount jama nahi hote.
-  * Offer sirf chalu + start/end ke andar + product approved/active ho to chalta hai. Khatam hote hi price khud pehli jaisi.
-  * `overlay()` sirf memory mein discount_percentage badalta hai; `Product.save()` asli value wapas rakhta hai.
+Rules:
+  * The product's price / discount_percentage / original_price never change in the DB.
+  * The offer is applied on top when shown to the customer: effect = max(product's own discount, offer %). Discounts do not stack.
+  * An offer runs only if it is on, within start/end, and the product is approved/active. When it ends, the price reverts.
+  * `overlay()` changes discount_percentage only in memory; `Product.save()` keeps the real value.
 """
 from datetime import datetime, time, timedelta
 from decimal import Decimal
@@ -23,7 +23,7 @@ MAX_VENDOR_OFFERS = 100
 
 
 def live_offers_qs(now=None):
-    """Abhi chalu offers (switch on, waqt ke andar, product approved + active)."""
+    """Currently live offers (switched on, within time, product approved + active)."""
     now = now or timezone.now()
     return ProductOffer.objects.filter(
         is_active=True, starts_at__lte=now, ends_at__gt=now,
@@ -31,7 +31,7 @@ def live_offers_qs(now=None):
 
 
 def active_offer_map(product_ids, now=None):
-    """{product_id: Decimal offer %} - ek se zyada offer hon to sab se bara."""
+    """{product_id: Decimal offer %} - the largest one if there are several."""
     ids = [int(i) for i in product_ids if i]
     if not ids:
         return {}
@@ -44,7 +44,7 @@ def active_offer_map(product_ids, now=None):
 
 
 def effective_discount(product, offer_pct=None):
-    """Customer par lagne wala discount %: max(product ka apna, offer)."""
+    """Discount % applied to the customer: max(product's own, offer)."""
     base = Decimal(product.discount_percentage or 0)
     if offer_pct is None:
         offer_pct = active_offer_map([product.pk]).get(product.pk)
@@ -54,9 +54,9 @@ def effective_discount(product, offer_pct=None):
 
 
 def overlay(products):
-    """Products ki list par offer memory mein lagao (DB mein nahi). Wohi list wapas. Kharab ho to bina offer chalta hai.
+    """Apply offers to a product list in memory (not DB). Returns the same list. On failure it works without offers.
 
-    Har product par `offer_percent` (Decimal ya None) aur `has_offer` set hota hai. Page kabhi nahi tootta.
+    Sets `offer_percent` (Decimal or None) and `has_offer` on each product. The page never breaks.
     """
     items = list(products or [])
     if not items:
@@ -73,7 +73,7 @@ def overlay(products):
             continue
         own = Decimal(p.discount_percentage or 0)
         if pct > own:
-            p._offer_real_discount = own          # Product.save() yahi wapas rakhta hai
+            p._offer_real_discount = own          # Product.save() restores this value
             p.discount_percentage = pct
             p.offer_percent = pct
             p.has_offer = True
@@ -83,25 +83,25 @@ def overlay(products):
 # ---------------------------------------------------------------- vendor side (API) helpers
 
 def local_day_start(d):
-    """date -> us din ka local 00:00 (aware datetime)."""
+    """date -> local 00:00 of that day (aware datetime)."""
     return timezone.make_aware(datetime.combine(d, time.min), timezone.get_current_timezone())
 
 
 def window_from_dates(start_date, end_date):
-    """(start, end) dates -> (starts_at, ends_at): shuru us din 00:00, end wale din ke aakhir tak (agle din 00:00)."""
+    """(start, end) dates -> (starts_at, ends_at): starts 00:00 that day, runs to the end of the end date (00:00 next day)."""
     return local_day_start(start_date), local_day_start(end_date + timedelta(days=1))
 
 
 def base_price(product):
-    """Product ka asli (discount se pehle wala) rate."""
+    """The product's original (pre-discount) rate."""
     op = Decimal(product.original_price or 0)
     return op if op > 0 else Decimal(product.price or 0)
 
 
 def max_allowed_percent(profile, product):
-    """Offer % ki hadd. Vendor ka hissa batch ke 'cost' mein pehle se tay hota hai (offer us ko nahi badalta),
-    isliye agar offer price vendor ke hisse se neeche chala jaye to shop ka commission minus ho jata.
-    `VENDOR_OFFER_CAP_TO_COMMISSION` (default True) is hadd ko lagata hai: 100 * (1 - (1-d)(1-c)). Band karne par sirf 70%."""
+    """Limit for the offer %. The vendor's share is fixed in the batch 'cost' (an offer does not change it),
+    so an offer price below the vendor's share would make the shop's commission negative.
+    `VENDOR_OFFER_CAP_TO_COMMISSION` (default True) applies this limit: 100 * (1 - (1-d)(1-c)). If off, only 70%."""
     if not getattr(settings, 'VENDOR_OFFER_CAP_TO_COMMISSION', True):
         return MAX_OFFER_PERCENT
     d = Decimal(product.discount_percentage or 0) / HUNDRED
@@ -111,7 +111,7 @@ def max_allowed_percent(profile, product):
 
 
 def prices(product, pct):
-    """(regular_price, offer_price) - regular = product ka maujooda discount ke baad, offer = max(discount, offer %) ke baad."""
+    """(regular_price, offer_price) - regular = after the current discount, offer = after max(discount, offer %)."""
     base = base_price(product)
     own = Decimal(product.discount_percentage or 0)
     return effective_price(base, own), effective_price(base, max(own, Decimal(pct)))

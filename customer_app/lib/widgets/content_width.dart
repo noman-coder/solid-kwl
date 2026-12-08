@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
-/// Bare phone / tablet par content ko beech mein ek munasib chaurai tak rakhta hai
-/// (chhote phone par poori chaurai). Har form / list screen isi mein lapete.
+/// Keeps content centered at a suitable width on large phones / tablets
+/// (full width on small phones). Wrap every form / list screen in this.
 class ContentWidth extends StatelessWidget {
   final Widget child;
   final double maxWidth;
 
-  /// true ho to sirf child jitni height leta hai (bottomNavigationBar / neeche ki patti ke liye zaroori,
-  /// warna patti poori screen ghair leti hai).
+  /// If true, takes only the child's height (needed for bottomNavigationBar / bottom bars,
+  /// otherwise the bar takes over the whole screen).
   final bool shrinkHeight;
   const ContentWidth({super.key, required this.child, this.maxWidth = 560, this.shrinkHeight = false});
 

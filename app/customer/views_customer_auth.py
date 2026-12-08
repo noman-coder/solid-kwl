@@ -87,7 +87,7 @@ def auto_place_order(request, customer):
     try:
         with transaction.atomic():
             # Step 1: Cart check
-            cart = get_checkout_cart(request)          # Buy Now mein sirf wahi ek product
+            cart = get_checkout_cart(request)          # Buy Now: only that one product
             was_buy_now = bool(request.session.get('buy_now_mode'))
             if not cart:
                 logger.warning(f"Cart is empty for {customer.name}")
@@ -129,7 +129,7 @@ def auto_place_order(request, customer):
                 if stock < item['quantity']:
                     return None, f"Not enough stock for {product.name}"
             
-            # Step 5b: Store ke qaide (band store, minimum order, mixed cart) + delivery fee
+            # Step 5b: Store rules (closed store, minimum order, mixed cart) + delivery fee
             from . import store_orders
             from .views_customer_portal import calculate_cart_data
             delivery_type = request.session.get('delivery_type', 'standard')
@@ -139,12 +139,12 @@ def auto_place_order(request, customer):
                 return None, store_error
             delivery_charges = cart_data['delivery_charges']
 
-            # Step 5c: Coupon (agar customer ne lagaya ho) - dobara parkho, naakaam ho to order na banao
+            # Step 5c: Coupon (if the customer applied one) - re-validate it; if it fails, do not create the order
             from . import coupons as coupon_engine
             coupon_res = coupon_engine.evaluate_session(
                 request, customer, cart, cart_data['subtotal'], delivery_charges)
             if coupon_res is not None and not coupon_res.ok:
-                return None, f"Coupon: {coupon_res.message}. Checkout par dobara dekh kar order karein."
+                return None, f"Coupon: {coupon_res.message}. Please review it at checkout and place your order again."
             coupon_on = bool(coupon_res and coupon_res.ok)
             order_fields = store_orders.store_order_fields(cart, cart_data, payment_method)
             if coupon_on and coupon_res.free_delivery:
@@ -191,7 +191,7 @@ def auto_place_order(request, customer):
                     'total': float(item_total),
                 })
             
-            # Step 7b: Coupon ka istemal likho (limit lock ke saath)
+            # Step 7b: Record the coupon usage (with the limit lock)
             if coupon_on:
                 coupon_applied, _disc, _fee = coupon_engine.apply_to_new_order(
                     coupon_res, order, customer, delivery_charges)
@@ -203,7 +203,7 @@ def auto_place_order(request, customer):
             
             # Step 9: Clear cart + session
             if not was_buy_now:
-                request.session['cart'] = {}   # Buy Now order mein customer ki cart wese hi rehti hai
+                request.session['cart'] = {}   # a Buy Now order leaves the customer's cart untouched
             request.session.pop('buy_now_mode', None)
             request.session.pop('buy_now_product_id', None)
             request.session.pop('buy_now_item', None)
@@ -218,13 +218,13 @@ def auto_place_order(request, customer):
             request.session.modified = True
             request.session.save()
 
-            # Step 9b: Store (vendor) ko naye order ki khabar
+            # Step 9b: Notify the store (vendor) of the new order
             store_orders.notify_vendor_new_order(order)
             from app.shop_traffic import log_order
             log_order(request, order)
-            store_orders.email_new_order(order, request)   # vendor + admin ko email
+            store_orders.email_new_order(order, request)   # email to vendor + admin
             
-            # Step 10: Notify admin + shop admin (superuser + staff) - bell; email alag se email_new_order bhejta hai
+            # Step 10: Notify admin + shop admin (superuser + staff) - bell; email is sent separately by email_new_order
             try:
                 store_orders.notify_admins(
                     f'🛒 New Order - {customer.name}',
@@ -311,7 +311,7 @@ def customer_register(request):
                 return redirect('customer_register')
             
             if not password or len(password) < 6:
-                messages.error(request, '❌ Password kam az kam 6 characters')
+                messages.error(request, '❌ Password must be at least 6 characters')
                 return redirect('customer_register')
             
             if password != confirm_password:
@@ -381,7 +381,7 @@ def customer_register(request):
             # ✅ WELCOME MESSAGE WITH SHOP GREETING
             messages.success(
                 request, 
-                f'🎉 Welcome {customer.name}! Shop par khush aamdeed.'
+                f'🎉 Welcome {customer.name}! Welcome to the shop.'
             )
             return redirect('shop_home')   # ✅ CHANGE: my_account → shop_home
             
@@ -450,7 +450,7 @@ def customer_login(request):
                 # ✅ WELCOME MESSAGE WITH SHOP GREETING
                 messages.success(
                     request, 
-                    f'🎉 Welcome back, {customer.name}! Shop par khush aamdeed.'
+                    f'🎉 Welcome back, {customer.name}! Welcome to the shop.'
                 )
                 
                 if next_url and next_url.startswith('/'):
@@ -458,7 +458,7 @@ def customer_login(request):
                 
                 return redirect('shop_home')   # ✅ CHANGE: my_account → shop_home
             else:
-                messages.error(request, '❌ Ghalat password')
+                messages.error(request, '❌ Incorrect password')
                 return redirect('customer_login')
                 
         except Exception as e:
@@ -922,7 +922,7 @@ def place_order_direct(request):
         profile = request.user.customer_profile
         customer = profile.customer
         
-        # Trusted ya Verified hona chahiye
+        # Must be Trusted or Verified
         is_trusted = profile.should_skip_order_otp()
         is_verified = request.session.get('order_verified', False)
         
@@ -932,7 +932,7 @@ def place_order_direct(request):
                 'message': 'OTP verification is required'
             })
         
-        # Checkout page ka chuna hua payment/delivery (JSON body) session mein rakho
+        # Store the payment/delivery option chosen on the checkout page (JSON body) in the session
         try:
             body = json.loads(request.body) if request.body else {}
         except (ValueError, TypeError):
