@@ -49,6 +49,7 @@ from . import coupons as coupon_engine
 from . import store_orders
 from .payment_options import get_payment_options
 from .views_coupons import _throttled
+from .play_integrity import integrity_required
 from .views_customer_api import _data, _err, _s, customer_api, is_order_verified, order_otp_required
 from .views_customer_cart import MAX_QTY, ZERO, _get_cart, _int, _locked_cart, _money, build_cart
 from .views_customer_home import _f
@@ -369,6 +370,7 @@ def _after_commit(order_id, customer_id, final_total, payment_method):
     transaction.on_commit(run)
 
 
+@integrity_required
 @customer_api(['POST'])
 def api_place_order(request, profile):
     d = _data(request)

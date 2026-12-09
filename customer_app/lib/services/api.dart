@@ -19,6 +19,7 @@ import '../models/products.dart';
 import '../models/stores.dart';
 import '../models/track.dart';
 import '../utils.dart';
+import 'integrity.dart';
 
 /// The server is fixed (never shown anywhere in the app; the customer cannot change it).
 /// Only a developer can change it at build time:  --dart-define=API_BASE=https://...
@@ -162,6 +163,32 @@ class Api {
   /// Cloudflare / gateway 52x and 502-504: the server could not be reached (often 522 without a VPN).
   static bool _gateway(int s) => s == 502 || s == 503 || s == 504 || (s >= 520 && s <= 524);
 
+  /// These APIs need a Play Integrity token (login / signup / password reset / place order).
+  static const Set<String> _integrityPaths = {
+    '/api/customer/login/',
+    '/api/customer/register/',
+    '/api/customer/forgot-password/',
+    '/api/customer/reset-password/',
+    '/api/customer/orders/place/',
+  };
+
+  /// Get a fresh nonce, get a token from Google, send both as headers. Empty map if anything fails (server decides).
+  static Future<Map<String, String>> _integrityHeaders() async {
+    try {
+      final r = await http
+          .post(_u('/api/customer/integrity/nonce/'), headers: {'Content-Type': 'application/json'}, body: '{}')
+          .timeout(const Duration(seconds: 10));
+      final m = jsonDecode(utf8.decode(r.bodyBytes));
+      final nonce = (m is Map && m['ok'] == true) ? s(m['nonce']) : '';
+      if (nonce.isEmpty) return {};
+      final tok = await Integrity.token(nonce);
+      if (tok == null) return {};
+      return {'X-Integrity-Nonce': nonce, 'X-Integrity-Token': tok};
+    } catch (_) {
+      return {};
+    }
+  }
+
   static Future<Map<String, dynamic>> _req(String method, String path,
       {Map<String, dynamic>? body, bool notifyAuth = true}) async {
     final sentToken = token;
@@ -169,6 +196,7 @@ class Api {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
       if (sentToken != null) 'Authorization': 'Bearer $sentToken',
+      if (method != 'GET' && _integrityPaths.contains(path)) ...await _integrityHeaders(),
     };
     final attempts = method == 'GET' ? 3 : 1;   // only GET is retried (not POST / DELETE)
     var timedOut = false;

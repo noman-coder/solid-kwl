@@ -41,6 +41,7 @@ from .customer import views_customer_coupons    # C13
 from .customer import views_customer_reviews    # C14
 from .customer import views_customer_account    # C15
 from .customer import views_customer_notifications  # C16
+from .customer import play_integrity  # Play Integrity
 from app.views_frontend.system.settings_center import settings_center
 from app.views_frontend.pos_sales import pos as pos_views
 from app.views_frontend.pos_sales import shift as shift_views
@@ -1199,6 +1200,7 @@ urlpatterns = [
      path('api/rider/cash/handovers/', views_rider_api.api_handovers, name='rider_api_handovers'),
      # ---- Customer Android app API (Phase C1) ----
      path('api/customer/register/', views_customer_api.api_register, name='customer_api_register'),
+     path('api/customer/integrity/nonce/', play_integrity.api_integrity_nonce, name='customer_api_integrity_nonce'),
      path('api/customer/login/', views_customer_api.api_login, name='customer_api_login'),
      path('api/customer/logout/', views_customer_api.api_logout, name='customer_api_logout'),
      path('api/customer/me/', views_customer_api.api_me, name='customer_api_me'),

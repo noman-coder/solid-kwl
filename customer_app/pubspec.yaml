@@ -1,7 +1,7 @@
 name: kconn_customer
 description: Khanewal Connect Customer app (grahak ke liye)
 publish_to: 'none'
-version: 1.0.1+18
+version: 1.0.1+19
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

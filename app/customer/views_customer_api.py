@@ -47,6 +47,7 @@ from ..models import (Customer, CustomerAddress, CustomerOTP, CustomerProfile, C
 from ..utils import password_reset as pr
 from ..utils.password_policy import password_errors
 from .views_customer_auth import get_client_ip, is_valid_phone, normalize_phone
+from .play_integrity import integrity_required
 
 logger = logging.getLogger(__name__)
 
@@ -285,6 +286,7 @@ def _mask_email(email):
 
 # ---------------------------------------------------------------- endpoints
 
+@integrity_required
 @csrf_exempt
 @require_http_methods(['POST'])
 @_no_store
@@ -359,6 +361,7 @@ def api_register(request):
                          'message': f'Welcome, {customer.name}!'}, status=201)
 
 
+@integrity_required
 @csrf_exempt
 @require_http_methods(['POST'])
 @_no_store
@@ -510,6 +513,7 @@ def api_otp_verify(request, profile):
                          'customer': _customer_json(profile)})
 
 
+@integrity_required
 @csrf_exempt
 @require_http_methods(['POST'])
 @_no_store
@@ -531,6 +535,7 @@ def api_forgot_password(request):
     return JsonResponse({'ok': True, 'message': GENERIC_RESET_MSG, 'resend_after': OTP_RESEND_SECONDS})
 
 
+@integrity_required
 @csrf_exempt
 @require_http_methods(['POST'])
 @_no_store

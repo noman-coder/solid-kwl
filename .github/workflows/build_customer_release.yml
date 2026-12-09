@@ -83,6 +83,9 @@ jobs:
       - name: Notification awaaz + rang lagao
         run: python3 tool/patch_notification.py android
 
+      - name: Play Integrity
+        run: python3 tool/patch_integrity.py android
+
       # Release signing: keystore secret se (runner par, build ke baad khatam). Repo mein kuch nahi jata.
       - name: Release signing lagao
         env:

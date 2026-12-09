@@ -67,6 +67,9 @@ jobs:
       - name: Notification rang lagao
         run: python3 tool/patch_notification.py android
 
+      - name: Play Integrity
+        run: python3 tool/patch_integrity.py android
+
       - name: Purana auto-generated test hatao
         run: rm -rf test
 
