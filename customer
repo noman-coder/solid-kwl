@@ -1,0 +1,877 @@
+glog() {
+    # Agar user argument de (e.g. glog 5) toh wo use hoga, warna default 10 days
+    local DAYS=${1:-10}
+
+    git log --since="${DAYS} days ago" --date=short --pretty=format:"%ad| %h - %s (%an)" | awk -F'|' '{
+        if ($1 != last_date) {
+            print "\n\033[1;33m📅 " $1 "\033[0m";
+            print "\033[1;30m----------------------------------------\033[0m";
+            last_date = $1;
+        }
+        print "  \033[1;36m•\033[0m" $2;
+    }'
+    echo ""
+}
+
+
+
+alias dpush='git stash && git checkout dev && git stash pop || true && git add . && git commit -m "Dev update: $(date +"%Y-%m-%d %H:%M:%S")" && git push origin dev'
+
+alias fpush='git checkout main && git pull origin main && git tag -f main-backup-$(date +"%Y%m%d%H%M%S") && git merge dev --ff-only && git push origin main'
+
+alias undofpush='git checkout main && git reset --hard $(git tag -l "main-backup-*" | tail -n 1) && git push origin main --force'
+
+
+
+
+
+search() {
+  if [ -z "$1" ]; then
+    echo "Usage: search <keyword>"
+    return 1
+  fi
+
+  local keyword="$1"
+  local temp_file=$(mktemp)
+
+  # Search subfolders/subfiles recursively, ignore binary files, show line numbers and relative path
+  grep -rnI --exclude-dir={.git,__pycache__,venv,node_modules} "$keyword" . > "$temp_file"
+
+  if [ ! -s "$temp_file" ]; then
+    echo "❌ Keyowrd '$keyword' kisi bhi file mein nahi mila."
+    rm -f "$temp_file"
+    return 0
+  fi
+
+  echo "================================================================================"
+  echo " 🔍 Search Results for: '$keyword'"
+  echo "================================================================================"
+  
+  local i=1
+  declare -A file_map line_map
+
+  while IFS= read -r line; do
+    file=$(echo "$line" | cut -d: -f1)
+    line_num=$(echo "$line" | cut -d: -f2)
+    content=$(echo "$line" | cut -d: -f3-)
+
+    # Store mappings for replacement
+    file_map[$i]="$file"
+    line_map[$i]="$line_num"
+
+    echo "[$i] File: $file (Line: $line_num)"
+    echo "    Content: $content"
+    echo "--------------------------------------------------------------------------------"
+    i=$((i+1))
+  done < "$temp_file"
+
+  rm -f "$temp_file"
+
+  # Ask user for replacement
+  echo ""
+  read -p "📝 Kya aap kisi line mein word replace karna chahte hain? (y/n): " ans
+  if [[ "$ans" =~ ^[Yy]$ ]]; then
+    read -p "👉 Match Number select karein (1-$((i-1))): " match_num
+    
+    if [ -n "${file_map[$match_num]}" ]; then
+      local target_file="${file_map[$match_num]}"
+      local target_line="${line_map[$match_num]}"
+      
+      echo "Selected: $target_file (Line $target_line)"
+      read -p "✏️ Naya word/phrase likhein: " new_word
+      
+      if [ -n "$new_word" ]; then
+        # Replace word specifically on that line number in that file
+        sed -i "${target_line}s/${keyword}/${new_word}/g" "$target_file"
+        echo "✅ Line $target_line in '$target_file' updated successfully!"
+      else
+        echo "❌ Replacement string khali tha. Action cancelled."
+      fi
+    else
+      echo "❌ Invalid number selected."
+    fi
+  fi
+}
+
+
+
+
+
+
+
+# Target destination directory
+export ZIP_DEST_DIR="$HOME/storage/shared/my_apps/zip_back"
+
+# 1. Compress Command: 'zit'
+zit() {
+    # Ensure destination directory exists
+    mkdir -p "$ZIP_DEST_DIR"
+    
+    # Current folder name and date (MM/DD converted to MM_DD for safe filename)
+    local folder_name=$(basename "$PWD")
+    local current_date=$(date +"%m_%d")
+    local log_file="$ZIP_DEST_DIR/zipfile.txt"
+    
+    # Find next sequence number for today
+    local seq=1
+    local zip_name="${folder_name}_${current_date}_$(printf "%03d" $seq).zip"
+    
+    while [ -f "$ZIP_DEST_DIR/$zip_name" ]; do
+        seq=$((seq + 1))
+        zip_name="${folder_name}_${current_date}_$(printf "%03d" $seq).zip"
+    done
+
+    local full_zip_path="$ZIP_DEST_DIR/$zip_name"
+
+    echo "Compressing current directory into: $zip_name (excluding .git)..."
+    
+    # Create zip maintaining full structure, explicitly excluding .git directory and contents
+    zip -r "$full_zip_path" . -x "*.git*" "*/* .git/*" > /dev/null 2>&1
+
+    if [ $? -eq 0 ]; then
+        if [ -f "$full_zip_path" ]; then
+            local timestamp=$(date +"%Y-%m-%d %H:%M:%S")
+            echo "[$timestamp] Created: $zip_name | Path: $PWD" >> "$log_file"
+            echo "Success: Created $zip_name in $ZIP_DEST_DIR"
+        else
+            echo "Error: Zip file creation failed."
+        fi
+    else
+        echo "Error: Failed to compress directory. Ensure 'zip' is installed (pkg install zip)."
+    fi
+}
+
+# 2. Decompress / Restore Command: 'unzit MM/DD'
+unzit() {
+    if [ -z "$1" ]; then
+        echo "Usage: unzit MM/DD (e.g., unzit 09/22)"
+        return 1
+    fi
+
+    local target_date=$(echo "$1" | tr '/' '_')
+    local files=( $(find "$ZIP_DEST_DIR" -maxdepth 1 -type f -name "*_${target_date}_*.zip" -exec basename {} \;) )
+
+    if [ ${#files[@]} -eq 0 ]; then
+        echo "No zip files found for date: $1 ($target_date)"
+        return 1
+    fi
+
+    echo "Found files for $1:"
+    for i in "${!files[@]}"; do
+        echo "[$((i+1))] ${files[$i]}"
+    done
+
+    read -p "Select number to unzip and replace files in current dir: " choice
+    if ! [[ "$choice" =~ ^[0-9]+$ ]] || [ "$choice" -lt 1 ] || [ "$choice" -gt "${#files[@]}" ]; then
+        echo "Invalid selection."
+        return 1
+    fi
+
+    local selected_file="${files[$((choice-1))]}"
+    local selected_full_path="$ZIP_DEST_DIR/$selected_file"
+
+    echo "Unzipping $selected_file into $PWD..."
+    
+    unzip -o "$selected_full_path" -d . > /dev/null 2>&1
+
+    if [ $? -eq 0 ]; then
+        echo "Success: Files restored and overwritten successfully."
+    else
+        echo "Error: Extraction failed. Ensure 'unzip' is installed (pkg install unzip)."
+    fi
+}
+
+
+
+alias cls="clear"
+
+# Custom 'b' helper functions
+b() {
+    local mode="$1"
+    shift
+    local content="$*"
+
+    if [ -z "$mode" ] || [ -z "$content" ]; then
+        echo "Usage:"
+        echo "  b > 'your commands/aliases'  (Pehli line mein add karne ke liye)"
+        echo "  b >> 'your commands/aliases' (Aakhir mein add karne ke liye)"
+        return 1
+    fi
+
+    if [ "$mode" = ">" ]; then
+        echo -e "$content
+$(cat ~/.bashrc)" > ~/.bashrc
+        echo "✅ Added to the FIRST line of .bashrc"
+    elif [ "$mode" = ">>" ]; then
+        echo "$content" >> ~/.bashrc
+        echo "✅ Added to the END of .bashrc"
+    else
+        echo "Error: Pehla parameter '>' ya '>>' hona chahiye."
+    fi
+}
+
+# Custom 'b' helper functions
+b() {
+    local mode="$1"
+    shift
+    local content="$*"
+
+    if [ -z "$mode" ] || [ -z "$content" ]; then
+        echo "Usage:"
+        echo "  b top 'alias cls=\"clear\"'   (Pehli line par add karega)"
+        echo "  b add 'alias cls=\"clear\"'   (End par add karega)"
+        return 1
+    fi
+
+    if [ "$mode" = "top" ] || [ "$mode" = ">" ]; then
+        echo -e "$content
+$(cat ~/.bashrc)" > ~/.bashrc
+        echo "✅ First line par add ho gaya!"
+    elif [ "$mode" = "add" ] || [ "$mode" = ">>" ]; then
+        echo "$content" >> ~/.bashrc
+        echo "✅ Last line par add ho gaya!"
+    fi
+    source ~/.bashrc
+}
+alias hssn="cd ~/storage/shared/uqn88"
+
+# Global 'go' navigation function
+go() {
+    local base_dir="$HOME/storage/shared/my_apps"
+
+    # Agar koi argument na ho to direct my_apps mein chale jao
+    if [ -z "$1" ]; then
+        cd "$base_dir" || return
+        echo "📂 Moved to: $(pwd)"
+        return
+    fi
+
+    # Sub-folder search logic
+    local query="$1"
+    
+    # Check 1: Pehle exact name se check karo
+    if [ -d "$base_dir/$query" ]; then
+        cd "$base_dir/$query" || return
+        echo "📂 Moved to: $(pwd)"
+        return
+    fi
+
+    # Check 2: Shuru ke 3+ letters / prefix matching
+    local match
+    match=$(find "$base_dir" -maxdepth 1 -mindepth 1 -type d -iname "${query}*" | head -n 1)
+
+    if [ -n "$match" ]; then
+        cd "$match" || return
+        echo "📂 Moved to: $(pwd)"
+    else
+        echo "❌ No directory matching '$query' found in my_apps!"
+    fi
+}
+
+# Easy Daily Usage Aliases
+alias c='clear'
+alias md='mkdir -p'
+alias rd='rm -rf'
+alias l='ls -la'
+alias ..='cd ..'
+alias ...='cd ../..'
+alias h='history'
+alias ports='netstat -tulpn 2>/dev/null || ss -tulpn'
+alias myip='curl -s ifconfig.me && echo'
+
+
+# --- GITHUB SHORTCUTS & AUTOMATION ---
+
+# 1. Last 10 Commits
+alias g-l='git log -n 10 --oneline --graph --decorate'
+
+# 2. Force Cloud to Local Sync (ctl)
+ctl() {
+    local branch
+    branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+    if [ -z "$branch" ]; then
+        echo "❌ Not a git repository!"
+        return 1
+    fi
+    echo "🔄 Fetching latest cloud commits..."
+    git fetch origin
+    echo "⚠️ Forcing local files to match origin/$branch..."
+    git reset --hard "origin/$branch"
+    echo "✅ Local workspace synchronized with Cloud."
+}
+
+# 3. GitHub Workflows Push (yml)
+yml() {
+    local wf_dir=".github/workflows"
+    if [ ! -d "$wf_dir" ]; then
+        echo "❌ .github/workflows directory does not exist!"
+        return 1
+    fi
+
+    if [ -z "$1" ]; then
+        echo "📂 Available Workflow (.yml) Files:"
+        ls -1 "$wf_dir"/*.yml 2>/dev/null || ls -1 "$wf_dir"
+        return 0
+    fi
+
+    local file="$1"
+    # Auto-append .yml if user omits extension
+    [[ "$file" != *.yml ]] && file="${file}.yml"
+
+    local full_path="$wf_dir/$file"
+
+    if [ -f "$full_path" ]; then
+        local msg="${2:-Update workflow $file}"
+        git add "$full_path"
+        git commit -m "$msg"
+        git push
+        echo "🚀 Workflow $file pushed successfully."
+    else
+        echo "❌ File '$file' not found in $wf_dir!"
+        echo "📂 Available Files:"
+        ls -1 "$wf_dir"/*.yml 2>/dev/null || ls -1 "$wf_dir"
+    fi
+}
+
+# 4. Global Push & Single-File Push Handlers
+push() {
+    local msg="${1:-Auto update}"
+    git add .
+    git commit -m "$msg"
+    git push
+}
+
+# Catch-all command wrapper for single file push syntax: "file.txt push"
+command_not_found_handle() {
+    if [ "$2" = "push" ] && [ -f "$1" ]; then
+        local file="$1"
+        local msg="${3:-Update $file}"
+        git add "$file"
+        git commit -m "$msg"
+        git push
+        return 0
+    fi
+
+    # Default Termux error if not matching shortcut
+    echo "bash: command not found: $1"
+    return 127
+}
+
+
+# --- ENHANCED GIT LOG & REVERT ---
+
+# 1. Detailed Commit Log with Exact & Relative Time
+alias g-l='git log -n 10 --graph --pretty=format:"%C(yellow)%h%Creset - %C(green)(%cr)%Creset %C(cyan)[%cd]%Creset %s %C(bold blue)<%an>%Creset" --date=format:"%Y-%m-%d %H:%M"'
+
+# 2. Git Revert / Rollback Commits (gitr N)
+gitr() {
+    local count="${1:-1}"
+    
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        echo "❌ Error: Not inside a git repository!"
+        return 1
+    fi
+
+    if ! [[ "$count" =~ ^[0-9]+$ ]]; then
+        echo "❌ Error: Please provide a valid number. Example: gitr 1"
+        return 1
+    fi
+
+    echo "⚠️ Warning: Going back $count commit(s)..."
+    git reset --hard "HEAD~$count"
+    echo "✅ Switched back $count commit(s) successfully!"
+}
+
+
+# --- ADVANCED UTILITY SHORTCUTS ---
+
+# Navigation Shortcuts
+alias storage='cd ~/storage/shared'
+alias dl='cd ~/storage/shared/Download'
+
+# Python Shortcuts
+alias py='python'
+alias pipup='pip list --outdated --format=freeze | grep -v "^\-e" | cut -d = -f 1 | xargs -n1 pip install -U'
+
+# System & Memory Info
+alias mem='free -h'
+alias disk='df -h'
+alias myip='echo "Public IP:" && curl -s ifconfig.me && echo ""'
+alias termux-fix='pkg update -y && pkg upgrade -y'
+
+# Quick File Search Function
+ff() {
+    if [ -z "$1" ]; then
+        echo "Usage: ff <file_name>"
+        return 1
+    fi
+    find . -type f -iname "*$1*" 2>/dev/null
+}
+
+# Universal Extract Function
+extract() {
+    if [ -f "$1" ]; then
+        case "$1" in
+            *.tar.bz2)   tar xjf "$1"     ;;
+            *.tar.gz)    tar xzf "$1"     ;;
+            *.bz2)       bunzip2 "$1"     ;;
+            *.rar)       unrar x "$1"     ;;
+            *.gz)        gunzip "$1"      ;;
+            *.tar)       tar xf "$1"      ;;
+            *.tbz2)      tar xjf "$1"     ;;
+            *.tgz)       tar xzf "$1"     ;;
+            *.zip)       unzip "$1"       ;;
+            *.Z)         uncompress "$1"  ;;
+            *.7z)        7z x "$1"        ;;
+            *)           echo "'$1' cannot be extracted via extract()" ;;
+        esac
+    else
+        echo "'$1' is not a valid file"
+    fi
+}
+
+
+# Instant Termux Exit
+alias x='exit'
+
+
+# --- MODERN LAUNCH ANIMATION & AUTO-DIRECTORY ---
+
+# Fast 0.3 Second Modern Loader
+_start_anim() {
+    clear
+    local frames=("⚡ [▒▒▒▒▒▒▒▒▒▒]" "⚡ [██▒▒▒▒▒▒▒▒]" "⚡ [████▒▒▒▒▒▒]" "⚡ [██████▒▒▒▒]" "⚡ [████████▒▒]" "⚡ [██████████]")
+    for frame in "${frames[@]}"; do
+        echo -ne "\r\033[1;36m$frame \033[1;32mStarting Termux...\033[0m"
+        sleep 0.05
+    done
+    echo -e "\n\033[1;32m✔ Environment Loaded!\033[0m\n"
+}
+
+# Run animation on session start
+_start_anim
+
+# Set default startup directory to Shared Storage
+if [ -d "$HOME/storage/shared" ]; then
+    cd "$HOME/storage/shared" || return
+fi
+
+
+# --- COLOURFUL FALLING TEXT ANIMATION & STARTUP HEADER ---
+_colorful_rain_start() {
+    clear
+    
+    # 1. Top Big UI Header (NOMAN)
+    echo -e "\033[1;35m==================================================\033[0m"
+    echo -e "\033[1;36m   ███╗   ██╗ ██████╗ ███╗   ███╗ █████╗ ██╗  ██╗\033[0m"
+    echo -e "\033[1;33m   ████╗  ██║██╔═══██╗████╗ ████║██╔══██╗████╗██║\033[0m"
+    echo -e "\033[1;32m   ██╔██╗ ██║██║   ██║██╔████╔██║███████║██╔██╗██║\033[0m"
+    echo -e "\033[1;34m   ██║╚██╗██║██║   ██║██║╚██╔╝██║██╔══██║██║╚████║\033[0m"
+    echo -e "\033[1;31m   ██║ ╚████║╚██████╔╝██║ ╚═╝ ██║██║  ██║██║ ╚███║\033[0m"
+    echo -e "\033[1;35m==================================================\033[0m"
+    echo -e "\033[1;32m       🚀 TERMUX ENVIRONMENT INITIALIZING...\033[0m\n"
+
+    # 2. Colourful Falling Letters Animation (1 Second)
+    local chars="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&*#"
+    local colors=("\033[1;31m" "\033[1;32m" "\033[1;33m" "\033[1;34m" "\033[1;35m" "\033[1;36m" "\033[1;37m")
+    local cols=$(tput cols 2>/dev/null || echo 40)
+    
+    local start_time=$(date +%s)
+    while [ $(($(date +%s) - start_time)) -lt 1 ]; do
+        local line=""
+        for ((i=0; i<cols/2; i++)); do
+            local char=${chars:$((RANDOM % ${#chars})):1}
+            local color=${colors[$((RANDOM % ${#colors}))]}
+            line+="${color}${char}\033[0m "
+        done
+        echo -e "$line"
+        sleep 0.08
+    done
+
+    echo -e "\n\033[1;32m✔ Loaded! Entering my_apps directory...\033[0m\n"
+}
+
+# Run Animation
+_colorful_rain_start
+
+# Set default startup directory to my_apps
+TARGET_APPS="$HOME/storage/shared/my_apps"
+if [ -d "$TARGET_APPS" ]; then
+    cd "$TARGET_APPS" || return
+else
+    mkdir -p "$TARGET_APPS"
+    cd "$TARGET_APPS" || return
+fi
+
+
+# --- AUTOMATED BASHRC GDRIVE BACKUP (bsg) ---
+bsg() {
+    local config_file="$HOME/.bsg_config"
+    local rclone_remote=""
+    local gdrive_dir=""
+
+    # First Time Setup Verification
+    if [ ! -f "$config_file" ]; then
+        echo -e "\033[1;36m⚙️  First-time Setup for 'bsg' Backup\033[0m"
+        echo "----------------------------------------"
+        echo "🔍 Available rclone remotes / accounts:"
+        
+        # Display rclone configured accounts/remotes
+        if ! command -v rclone &>/dev/null; then
+            echo "❌ Error: rclone is not installed!"
+            return 1
+        fi
+
+        rclone listremotes
+        echo "----------------------------------------"
+        
+        # Ask user for remote name
+        read -p "Enter the rclone Remote Name (e.g., gdrive:): " rclone_remote
+        if [ -z "$rclone_remote" ]; then
+            echo "❌ Remote name cannot be empty."
+            return 1
+        fi
+
+        # Ensure trailing colon in remote name
+        [[ "$rclone_remote" != *: ]] && rclone_remote="${rclone_remote}:"
+
+        # Ask user for target folder
+        read -p "Enter Google Drive folder name for backups (e.g., TermuxBackups): " gdrive_dir
+        if [ -z "$gdrive_dir" ]; then
+            echo "❌ Folder name cannot be empty."
+            return 1
+        fi
+
+        # Save config locally
+        echo "REMOTE=\"$rclone_remote\"" > "$config_file"
+        echo "DIR=\"$gdrive_dir\"" >> "$config_file"
+        echo -e "\033[1;32m✅ Configuration saved to ~/.bsg_config\033[0m\n"
+    fi
+
+    # Load Config Settings
+    source "$config_file"
+
+    echo -e "\033[1;34m📦 Creating zip backup of .bashrc...\033[0m"
+    
+    local backup_zip="$HOME/bashrc_backup.zip"
+    
+    # Create or overwrite local zip backup
+    zip -j -q "$backup_zip" "$HOME/.bashrc"
+
+    if [ $? -eq 0 ]; then
+        echo -e "\033[1;33m🚀 Uploading/Updating to Google Drive ($REMOTE$DIR)... \033[0m"
+        rclone copy "$backup_zip" "$REMOTE$DIR" --overwrite-mode always
+
+        if [ $? -eq 0 ]; then
+            echo -e "\033[1;32m🎉 Success! .bashrc backup updated in Google Drive.\033[0m"
+            rm -f "$backup_zip"
+        else
+            echo "❌ Failed to upload backup via rclone."
+        fi
+    else
+        echo "❌ Failed to create zip file."
+    fi
+}
+
+# Optional Reset Helper: bsg-reset
+alias bsg-reset='rm -f ~/.bsg_config && echo "✅ BSG Config reset! Run bsg to reconfigure."'
+
+
+# --- AUTOMATED BASHRC GDRIVE BACKUP (bsg) ---
+bsg() {
+    local config_file="$HOME/.bsg_config"
+    local rclone_remote=""
+    local gdrive_dir=""
+
+    # First Time Setup Verification
+    if [ ! -f "$config_file" ]; then
+        echo -e "\033[1;36m⚙️  First-time Setup for 'bsg' Backup\033[0m"
+        echo "----------------------------------------"
+        echo "🔍 Available rclone remotes / accounts:"
+        
+        if ! command -v rclone &>/dev/null; then
+            echo "❌ Error: rclone is not installed!"
+            return 1
+        fi
+
+        rclone listremotes
+        echo "----------------------------------------"
+        
+        read -p "Enter the rclone Remote Name (e.g., gdrive:): " rclone_remote
+        if [ -z "$rclone_remote" ]; then
+            echo "❌ Remote name cannot be empty."
+            return 1
+        fi
+
+        [[ "$rclone_remote" != *: ]] && rclone_remote="${rclone_remote}:"
+
+        read -p "Enter Google Drive folder name for backups (e.g., TermuxBackups): " gdrive_dir
+        if [ -z "$gdrive_dir" ]; then
+            echo "❌ Folder name cannot be empty."
+            return 1
+        fi
+
+        echo "REMOTE=\"$rclone_remote\"" > "$config_file"
+        echo "DIR=\"$gdrive_dir\"" >> "$config_file"
+        echo -e "\033[1;32m✅ Configuration saved to ~/.bsg_config\033[0m\n"
+    fi
+
+    # Load Config Settings
+    source "$config_file"
+
+    echo -e "\033[1;33m🚀 Uploading original .bashrc to Google Drive ($REMOTE$DIR)... \033[0m"
+    
+    # Direct upload of original file
+    rclone copy "$HOME/.bashrc" "$REMOTE$DIR" --overwrite-mode always
+
+    if [ $? -eq 0 ]; then
+        echo -e "\033[1;32m🎉 Success! Original .bashrc updated in Google Drive.\033[0m"
+    else
+        echo "❌ Failed to upload .bashrc via rclone."
+    fi
+}
+
+# Reset Helper: bsg-reset
+alias bsg-reset='rm -f ~/.bsg_config && echo "✅ BSG Config reset! Run bsg to reconfigure."'
+
+
+# --- AUTOMATED BASHRC GDRIVE BACKUP (bsg - KEEP LATEST 6) ---
+bsg() {
+    local config_file="$HOME/.bsg_config"
+    local rclone_remote=""
+    local gdrive_dir=""
+
+    # First Time Setup
+    if [ ! -f "$config_file" ]; then
+        echo -e "\033[1;36m⚙️  First-time Setup for 'bsg' Backup\033[0m"
+        echo "----------------------------------------"
+        
+        if ! command -v rclone &>/dev/null; then
+            echo "❌ Error: rclone is not installed!"
+            return 1
+        fi
+
+        rclone listremotes
+        echo "----------------------------------------"
+        
+        read -p "Enter the rclone Remote Name (e.g., db_backup:): " rclone_remote
+        if [ -z "$rclone_remote" ]; then
+            echo "❌ Remote name cannot be empty."
+            return 1
+        fi
+
+        [[ "$rclone_remote" != *: ]] && rclone_remote="${rclone_remote}:"
+
+        read -p "Enter Google Drive folder name (e.g., termux-bashrc): " gdrive_dir
+        if [ -z "$gdrive_dir" ]; then
+            echo "❌ Folder name cannot be empty."
+            return 1
+        fi
+
+        echo "REMOTE=\"$rclone_remote\"" > "$config_file"
+        echo "DIR=\"$gdrive_dir\"" >> "$config_file"
+        echo -e "\033[1;32m✅ Configuration saved to ~/.bsg_config\033[0m\n"
+    fi
+
+    source "$config_file"
+
+    # Create timestamped temporary copy
+    local timestamp=$(date +"%Y%m%d_%H%M%S")
+    local backup_filename=".bashrc_$timestamp"
+    local temp_backup="$HOME/$backup_filename"
+
+    cp "$HOME/.bashrc" "$temp_backup"
+
+    echo -e "\033[1;33m🚀 Uploading $backup_filename to Google Drive ($REMOTE$DIR)... \033[0m"
+    
+    rclone copy "$temp_backup" "$REMOTE$DIR"
+    local status=$?
+
+    # Remove temporary local file
+    rm -f "$temp_backup"
+
+    if [ $status -eq 0 ]; then
+        echo -e "\033[1;32m🎉 Success! Backup uploaded.\033[0m"
+        
+        # Cleanup: Keep only the latest 6 backups on Google Drive
+        echo -e "\033[1;36m🧹 Checking Drive to keep only latest 6 backups...\033[0m"
+        
+        local file_list
+        file_list=$(rclone lsf "$REMOTE$DIR" --files-only | grep '^\.bashrc_' | sort)
+        local count
+        count=$(echo "$file_list" | grep -c '^\.bashrc_')
+
+        if [ "$count" -gt 6 ]; then
+            local to_delete_count=$((count - 6))
+            local old_files
+            old_files=$(echo "$file_list" | head -n "$to_delete_count")
+
+            for file in $old_files; do
+                echo "🗑️ Deleting old backup: $file"
+                rclone deletefile "$REMOTE$DIR/$file"
+            done
+            echo -e "\033[1;32m✅ Cleanup complete! Only latest 6 backups remaining.\033[0m"
+        else
+            echo "ℹ️ Total backups ($count) <= 6. No deletion needed."
+        fi
+    else
+        echo "❌ Failed to upload backup via rclone."
+    fi
+}
+
+alias bsg-reset='rm -f ~/.bsg_config && echo "✅ BSG Config reset! Run bsg to reconfigure."'
+
+
+# --- ADVANCED GDRIVE INTEGRATIONS ---
+
+# 1. List All Backups on Drive
+bsg-list() {
+    local config_file="$HOME/.bsg_config"
+    if [ ! -f "$config_file" ]; then
+        echo "❌ BSG is not configured. Run 'bsg' first."
+        return 1
+    fi
+    source "$config_file"
+    echo -e "\033[1;36m📂 Backups stored on Google Drive ($REMOTE$DIR):\033[0m"
+    rclone lsf "$REMOTE$DIR" --files-only -l | grep '\.bashrc_'
+}
+
+# 2. Restore Latest Backup from Drive
+bsg-restore() {
+    local config_file="$HOME/.bsg_config"
+    if [ ! -f "$config_file" ]; then
+        echo "❌ BSG is not configured. Run 'bsg' first."
+        return 1
+    fi
+    source "$config_file"
+
+    echo -e "\033[1;33m🔍 Searching for latest backup on Drive...\033[0m"
+    local latest_file
+    latest_file=$(rclone lsf "$REMOTE$DIR" --files-only | grep '^\.bashrc_' | sort | tail -n 1)
+
+    if [ -z "$latest_file" ]; then
+        echo "❌ No backup file found on Google Drive!"
+        return 1
+    fi
+
+    echo -e "📥 Restoring from \033[1;32m$latest_file\033[0m..."
+    rclone copyfile "$REMOTE$DIR/$latest_file" "$HOME/.bashrc"
+    
+    if [ $? -eq 0 ]; then
+        echo -e "\033[1;32m🎉 Successfully restored .bashrc! Reloading...\033[0m"
+        source "$HOME/.bashrc"
+    else
+        echo "❌ Restore failed."
+    fi
+}
+
+# 3. Check Google Drive Remaining Storage
+gd-space() {
+    local config_file="$HOME/.bsg_config"
+    if [ ! -f "$config_file" ]; then
+        echo "❌ BSG is not configured. Run 'bsg' first."
+        return 1
+    fi
+    source "$config_file"
+    rclone about "$REMOTE"
+}
+
+# 4. Backup Specific App/Folder from my_apps
+up-app() {
+    local app_name="$1"
+    local target_dir="$HOME/storage/shared/my_apps/$app_name"
+
+    if [ -z "$app_name" ] || [ ! -d "$target_dir" ]; then
+        echo "Usage: up-app <folder_name_in_my_apps>"
+        echo "Example: up-app my-flask-app"
+        return 1
+    fi
+
+    local config_file="$HOME/.bsg_config"
+    if [ ! -f "$config_file" ]; then
+        echo "❌ BSG is not configured. Run 'bsg' first."
+        return 1
+    fi
+    source "$config_file"
+
+    local zip_name="${app_name}_$(date +%Y%m%d).zip"
+    echo -e "\033[1;34m📦 Zipping project $app_name...\033[0m"
+    
+    (cd "$HOME/storage/shared/my_apps" && zip -r -q "$HOME/$zip_name" "$app_name")
+
+    echo -e "\033[1;33m🚀 Uploading $zip_name to Google Drive ($REMOTE$DIR/apps)... \033[0m"
+    rclone copy "$HOME/$zip_name" "$REMOTE$DIR/apps"
+    rm -f "$HOME/$zip_name"
+
+    echo -e "\033[1;32m✅ App project uploaded successfully!\033[0m"
+}
+
+
+# --- GITHUB WORKFLOW BACKUP & RESTORE SHORTCUTS ---
+export GH_REPO="robo-bhai/hassan-pro-shops"
+
+# 1. Backup Command
+gh-b() {
+  curl -s -X POST \
+    -H "Accept: application/vnd.github+json" \
+    -H "Authorization: Bearer $GH_TOKEN" \
+    "https://api.github.com/repos/$GH_REPO/dispatches" \
+    -d '{"event_type": "backup_now"}' && echo "🚀 Backup triggered successfully!"
+}
+
+# 2. Dynamic Restore Function (Handles gh-r & gh-r-filename)
+gh-r() {
+  FILE="${1:-latest}"
+  curl -s -X POST \
+    -H "Accept: application/vnd.github+json" \
+    -H "Authorization: Bearer $GH_TOKEN" \
+    "https://api.github.com/repos/$GH_REPO/dispatches" \
+    -d "{\"event_type\": \"restore_now\", \"client_payload\": {\"file\": \"$FILE\"}}" && echo "🔄 Restore triggered for: $FILE"
+}
+
+# Catch-all function for gh-r-filename syntax
+command_not_found_handle() {
+  if [[ "$1" == gh-r-* ]]; then
+    local target_file="${1#gh-r-}"
+    gh-r "$target_file"
+  else
+    echo "bash: command not found: $1"
+    return 127
+  fi
+}
+# Django Forced Migration Alias
+alias mig-r="curl -X POST \
+  -H \"Accept: application/vnd.github+json\" \
+  https://api.github.com/repos/robo-bhai/hassan-pro-shops/dispatches \
+  -d '{\"event_type\": \"migrate_now\"}'"
+# Django Forced Migration Alias
+alias mig-r="curl -X POST \
+  -H \"Accept: application/vnd.github+json\" \
+  https://api.github.com/repos/robo-bhai/hassan-pro-shops/dispatches \
+  -d '{\"event_type\": \"migrate_now\"}'"
+
+# Custom File Revert Function
+rev() {
+    if [ -z "$1" ] || [ -z "$2" ]; then
+        echo "Usage: rev <file_path> <commit_number_back>"
+        echo "Example: rev P1/settings.py 1"
+        return 1
+    fi
+    git checkout HEAD~$2 -- "$1" && \
+    git commit -m "Revert $1 to $2 commit(s) back" && \
+    git push origin main
+}
+
+bck() {
+  if [ -z "$1" ]; then
+    echo "Usage: bck <commit-hash>"
+    return 1
+  fi
+  git tag "backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null
+  git push origin --tags 2>/dev/null
+  git reset --hard "$1"
+  git push origin main --force
+  echo "Successfully moved to commit $1 and synced with GitHub!"
+}
+
+alias str="find . -maxdepth 10 -not -path '*/.*'"
