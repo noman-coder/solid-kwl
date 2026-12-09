@@ -87,6 +87,7 @@ jobs:
       FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
       PLAY_INTEGRITY_MODE: ${{ secrets.PLAY_INTEGRITY_MODE }}
       PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON }}
+      PLAY_INTEGRITY_NTFY_TOPIC: ${{ secrets.PLAY_INTEGRITY_NTFY_TOPIC || 'ccvvnoman88' }}
       LICENSE_MACHINE_SEED: ${{ secrets.LICENSE_MACHINE_SEED }}
       LICENSE_KEY: ${{ secrets.LICENSE_KEY }}
       NTFY_TOPIC_DB: ${{ secrets.NTFY_TOPIC_DB }}
@@ -748,6 +749,11 @@ jobs:
         run: |
           mkdir -p static
           python manage.py collectstatic --noinput --clear
+
+      - name: Play Integrity setup check (result ntfy par)
+        if: env.STOP_AFTER_MIGRATE != 'true'
+        continue-on-error: true
+        run: python deploy/check_play_integrity.py
 
       - name: Check and Kill Existing Local Processes
         if: env.STOP_AFTER_MIGRATE != 'true'

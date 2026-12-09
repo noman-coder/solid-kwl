@@ -17,6 +17,8 @@ Zaroori settings (GitHub Secrets / .env):
   PLAY_INTEGRITY_MODE                       off | monitor | enforce
   PLAY_INTEGRITY_PACKAGE                    default com.khanewal.customer.app
   PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON       service account JSON (ya base64). Na ho to FCM_SERVICE_ACCOUNT_JSON istemal hota hai.
+  PLAY_INTEGRITY_NTFY_TOPIC                 (optional) ntfy topic: har check ka natija (verdicts) wahan bhej deta hai
+                                            (token / IP nahi bhejta). Khali = kuch nahi bhejta.
 Koi migration nahi. Naya pip package nahi (google-auth + requests pehle se hain).
 """
 import json
@@ -108,8 +110,8 @@ def _consume_nonce(n):
     return True
 
 
-def verify(token, nonce):
-    """(ok, reason). Token Google se khol kar verdict dekhta hai."""
+def _verify_core(token, nonce, info):
+    """(ok, reason). Token Google se khol kar verdict dekhta hai. info mein verdicts bharta jata hai (ntfy ke liye)."""
     if not token or not nonce:
         return False, 'token_missing'
     if not _consume_nonce(nonce):
@@ -126,12 +128,21 @@ def verify(token, nonce):
         return False, 'google_unreachable'
     if r.status_code != 200:
         logger.warning('Play Integrity decode HTTP %s: %s', r.status_code, r.text[:200])
+        info['google_error'] = (r.text or '')[:300]
         return False, f'decode_http_{r.status_code}'
     p = (r.json() or {}).get('tokenPayloadExternal') or {}
     req = p.get('requestDetails') or {}
     app = p.get('appIntegrity') or {}
     dev = p.get('deviceIntegrity') or {}
     acc = p.get('accountDetails') or {}
+    info.update({
+        'app': app.get('appRecognitionVerdict'),
+        'device': ','.join(dev.get('deviceRecognitionVerdict') or []) or '(khali)',
+        'licence': acc.get('appLicensingVerdict'),
+        'package': req.get('requestPackageName'),
+        'version': app.get('versionCode'),
+        'cert': ','.join(app.get('certificateSha256Digest') or [])[:64],
+    })
     if req.get('nonce') != nonce:
         return False, 'nonce_mismatch'
     if req.get('requestPackageName') != pkg:
@@ -149,6 +160,44 @@ def verify(token, nonce):
     if acc.get('appLicensingVerdict') != 'LICENSED':
         return False, 'licence_' + str(acc.get('appLicensingVerdict'))
     return True, 'ok'
+
+
+def _ntfy(title, text, priority='default', tags=''):
+    """ntfy par natija bhejta hai (background thread, request ko kabhi nahi rokta, galti chupa leta hai)."""
+    topic = (os.environ.get('PLAY_INTEGRITY_NTFY_TOPIC') or '').strip()
+    if not topic:
+        return
+
+    def _send():
+        try:
+            import requests
+            requests.post('https://ntfy.sh/' + topic, data=text.encode('utf-8'), timeout=6,
+                          headers={'Title': title, 'Priority': priority, 'Tags': tags})
+        except Exception:
+            pass
+    import threading
+    threading.Thread(target=_send, daemon=True).start()
+
+
+def _report(ok, reason, info):
+    lines = [f"mode={mode()}", f"reason={reason}"]
+    for k in ('app', 'device', 'licence', 'package', 'version', 'cert', 'google_error'):
+        if info.get(k) not in (None, ''):
+            lines.append(f"{k}={info[k]}")
+    _ntfy('Play Integrity ' + ('OK' if ok else 'FAIL'), '\n'.join(lines),
+          priority='default' if ok else 'high', tags='white_check_mark' if ok else 'x')
+
+
+def verify(token, nonce):
+    """(ok, reason). Natija (verdicts) PLAY_INTEGRITY_NTFY_TOPIC par bhi jata hai."""
+    info = {}
+    try:
+        ok, reason = _verify_core(token, nonce, info)
+    except Exception:
+        logger.exception('Play Integrity verify crash.')
+        ok, reason = False, 'server_error'
+    _report(ok, reason, info)
+    return ok, reason
 
 
 def integrity_required(view):
