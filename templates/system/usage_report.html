@@ -1,0 +1,95 @@
+{% extends 'base.html' %}
+{% block title %}Usage Time{% endblock %}
+{% block page_title %}⏱️ Usage Time (App / Web){% endblock %}
+
+{% block extra_css %}
+<style>
+  .ut-kpi { background:#fff; border-radius:14px; padding:14px 16px; box-shadow:0 2px 10px rgba(0,0,0,.06); height:100%; }
+  .ut-kpi .n { font-size:26px; font-weight:800; line-height:1.1; }
+  .ut-kpi .l { font-size:12px; color:#6b7280; text-transform:uppercase; letter-spacing:.4px; margin-top:4px; }
+  .ut-card { background:#fff; border-radius:16px; padding:16px; box-shadow:0 2px 10px rgba(0,0,0,.06); margin-bottom:16px; }
+  .ut-table { font-size:14px; }
+  .ut-table th { font-size:11px; text-transform:uppercase; color:#6b7280; letter-spacing:.4px; white-space:nowrap; }
+  .ut-pill { display:inline-block; font-weight:700; font-size:12px; border-radius:10px; padding:2px 8px; background:#eef2ff; color:#4338ca; }
+  .ut-pill.app { background:#dcfce7; color:#15803d; } .ut-pill.web { background:#e0f2fe; color:#0369a1; }
+  .ut-pill.both { background:#fef3c7; color:#92400e; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <div class="btn-group" role="group">
+      {% for d, label in periods.items %}
+        <a href="?days={{ d }}{% if role %}&role={{ role }}{% endif %}{% if platform %}&platform={{ platform }}{% endif %}"
+           class="btn btn-sm {% if d == days %}btn-primary{% else %}btn-outline-primary{% endif %}">{{ label }}</a>
+      {% endfor %}
+    </div>
+    <a class="btn btn-sm btn-outline-success" href="?{{ qs_base }}{% if qs_base %}&{% endif %}export=csv">⬇️ CSV / Excel</a>
+  </div>
+
+  <form method="get" class="ut-card d-flex flex-wrap align-items-end gap-2">
+    <div><label class="form-label small mb-1">From</label>
+      <input type="date" name="from" value="{{ start|date:'Y-m-d' }}" class="form-control form-control-sm"></div>
+    <div><label class="form-label small mb-1">To</label>
+      <input type="date" name="to" value="{{ end|date:'Y-m-d' }}" class="form-control form-control-sm"></div>
+    <div><label class="form-label small mb-1">Role</label>
+      <select name="role" class="form-select form-select-sm">
+        <option value="">Sab</option>
+        {% for k, v in roles.items %}<option value="{{ k }}" {% if k == role %}selected{% endif %}>{{ v }}</option>{% endfor %}
+      </select></div>
+    <div><label class="form-label small mb-1">Platform</label>
+      <select name="platform" class="form-select form-select-sm">
+        <option value="">App + Web</option>
+        <option value="app" {% if platform == 'app' %}selected{% endif %}>Sirf App</option>
+        <option value="web" {% if platform == 'web' %}selected{% endif %}>Sirf Web</option>
+      </select></div>
+    <div><label class="form-label small mb-1">User</label>
+      <input type="text" name="q" value="{{ q }}" placeholder="naam / username" class="form-control form-control-sm"></div>
+    <button class="btn btn-sm btn-primary">Dekhein</button>
+  </form>
+
+  <div class="row g-3 mb-3">
+    <div class="col-6 col-md-3"><div class="ut-kpi"><div class="n">{{ kpi.users }}</div><div class="l">Active users</div></div></div>
+    <div class="col-6 col-md-3"><div class="ut-kpi"><div class="n">{{ kpi.total }}</div><div class="l">Kul waqt</div></div></div>
+    <div class="col-6 col-md-3"><div class="ut-kpi"><div class="n">{{ kpi.app_total }}</div><div class="l">App par ({{ kpi.app_users }} users)</div></div></div>
+    <div class="col-6 col-md-3"><div class="ut-kpi"><div class="n">{{ kpi.web_total }}</div><div class="l">Web par ({{ kpi.web_users }} users)</div></div></div>
+  </div>
+
+  {% if by_role %}
+  <div class="ut-card">
+    <h6 class="fw-bold mb-2">Role ke hisaab se</h6>
+    <div class="table-responsive"><table class="table table-sm ut-table mb-0">
+      <thead><tr><th>Role</th><th>Users</th><th>Kul waqt</th><th>Avg / user</th></tr></thead>
+      <tbody>{% for r in by_role %}<tr><td>{{ r.label }}</td><td>{{ r.users }}</td><td>{{ r.time }}</td><td>{{ r.avg }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <div class="small text-muted mt-2">App + Web dono use karne wale: {{ kpi.both_users }} · Avg waqt per user: {{ kpi.avg }}</div>
+  </div>
+  {% endif %}
+
+  <div class="ut-card">
+    <h6 class="fw-bold mb-2">Users ({{ start|date:'d M' }} – {{ end|date:'d M Y' }})</h6>
+    <div class="table-responsive"><table class="table table-sm table-hover ut-table align-middle mb-0">
+      <thead><tr><th>User</th><th>Role</th><th>Kahan se</th><th>App</th><th>Web</th><th>Kul</th>
+        <th>Din</th><th>Avg / din</th><th>Sessions</th><th>Akhri dafa</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td><a href="{% url 'usage_user_detail' r.user_id %}" class="fw-semibold">{{ r.name }}</a>
+              <div class="small text-muted">{{ r.user__username }}</div></td>
+          <td>{{ r.role_label }}</td>
+          <td><span class="ut-pill {% if r.uses == 'App' %}app{% elif r.uses == 'Web' %}web{% else %}both{% endif %}">{{ r.uses }}</span></td>
+          <td>{{ r.app_f }}</td><td>{{ r.web_f }}</td><td class="fw-bold">{{ r.total_f }}</td>
+          <td>{{ r.active_days }}</td><td>{{ r.avg_f }}</td><td>{{ r.sessions }}</td>
+          <td class="small">{{ r.last|date:'d M, h:i A' }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="10" class="text-center text-muted py-4">Is muddat mein koi data nahi.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="small text-muted mt-2">Waqt sirf tab ginta hai jab app ya website screen par khuli ho (web par 2 minute koi harkat na ho to waqt rukta hai).</div>
+  </div>
+</div>
+{% endblock %}

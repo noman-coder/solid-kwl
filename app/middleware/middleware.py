@@ -41,6 +41,7 @@ POLLING_PREFIXES = (
     "/testing/run-auto/status/",
     "/api/notifications/",
     "/api/announce-alerts/",
+    "/usage/ping/",          # usage-time ping: idle session ko zinda nahi rakhta
 )
 
 
@@ -60,7 +61,7 @@ class ShareholderRestrictionMiddleware:
     """Restrict shareholder users to the /shareholder/ portal."""
 
     allowed_prefix = "/shareholder/"
-    open_prefixes = ("/media/", "/static/")
+    open_prefixes = ("/media/", "/static/", "/usage/ping/")
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -279,3 +280,43 @@ class SecurityMiddleware:
                 )
 
         return None
+
+
+# ---------------------------------------------------------------------------
+# Usage time (web)
+# ---------------------------------------------------------------------------
+
+class UsagePingMiddleware:
+    """Login user ke har HTML page mein chhota script lagata hai jo tab screen par hone par har 30 sec
+    `/usage/ping/` bhejta hai (UserDailyUsage, platform = web). Page ko kabhi nahi rokta."""
+
+    SKIP = ("/static/", "/media/", "/usage/", "/api/")
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        try:
+            user = getattr(request, "user", None)
+            if (
+                user is not None
+                and user.is_authenticated
+                and request.method == "GET"
+                and response.status_code == 200
+                and not getattr(response, "streaming", False)
+                and "text/html" in response.get("Content-Type", "")
+                and not request.path.startswith(self.SKIP)
+                and request.headers.get("x-requested-with") != "XMLHttpRequest"
+            ):
+                content = response.content
+                idx = content.rfind(b"</body>")
+                if idx != -1 and b"__kcUsage" not in content:
+                    from app.usage_tracking import WEB_SNIPPET
+
+                    response.content = content[:idx] + WEB_SNIPPET.encode() + content[idx:]
+                    if response.has_header("Content-Length"):
+                        response["Content-Length"] = str(len(response.content))
+        except Exception:
+            logger.exception("Usage ping script inject failed")
+        return response

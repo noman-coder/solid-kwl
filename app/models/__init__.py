@@ -64,6 +64,7 @@ _MODULES = [
     "trade.favorite_stores",
     "trade.shop_traffic",
     "system.translation",
+    "system.usage",
     "finance.gl_posting",
     "pos.ocr",
 ]

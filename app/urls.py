@@ -4,6 +4,7 @@ from django.contrib.auth import views as auth_views
 from . import views_frontend
 from .customer import views_customer_portal
 from . import shop_traffic_views
+from . import usage_views
 from app.customer import views_customer_auth
 from app.customer import views_account_deletion
 from app.customer import views_vendor_portal
@@ -272,6 +273,9 @@ urlpatterns = [
     path('traffic-analytics/send-summary/', views_frontend.traffic_send_summary, name='traffic_send_summary'),
     path('traffic-analytics/cart-followup/', views_frontend.traffic_cart_followup, name='traffic_cart_followup'),
     path('traffic-analytics/hide-item/', views_frontend.traffic_hide_item, name='traffic_hide_item'),
+    path('usage-report/', usage_views.usage_report, name='usage_report'),
+    path('usage-report/user/<int:user_id>/', usage_views.usage_user_detail, name='usage_user_detail'),
+    path('usage/ping/', usage_views.usage_ping, name='usage_ping'),
     path('vendors/banners/add/', views_frontend.shop_banner_form, name='shop_banner_create'),
     path('vendors/banners/<int:pk>/edit/', views_frontend.shop_banner_form, name='shop_banner_edit'),
     path('vendors/banners/<int:pk>/toggle/', views_frontend.shop_banner_toggle, name='shop_banner_toggle'),
@@ -1184,6 +1188,7 @@ urlpatterns = [
      path('api/rider/login/', views_rider_api.api_login, name='rider_api_login'),
      path('api/rider/logout/', views_rider_api.api_logout, name='rider_api_logout'),
      path('api/rider/push-token/', views_rider_api.api_push_token, name='rider_api_push_token'),
+     path('api/rider/usage/ping/', views_rider_api.api_usage_ping, name='rider_api_usage_ping'),
      path('api/rider/me/', views_rider_api.api_me, name='rider_api_me'),
      path('api/rider/online/', views_rider_api.api_online, name='rider_api_online'),
      path('api/rider/orders/', views_rider_api.api_orders, name='rider_api_orders'),
@@ -1205,6 +1210,7 @@ urlpatterns = [
      path('api/customer/logout/', views_customer_api.api_logout, name='customer_api_logout'),
      path('api/customer/me/', views_customer_api.api_me, name='customer_api_me'),
      path('api/customer/push-token/', views_customer_api.api_push_token, name='customer_api_push_token'),    # C2
+     path('api/customer/usage/ping/', views_customer_api.api_usage_ping, name='customer_api_usage_ping'),
      path('api/customer/home/', views_customer_home.api_home, name='customer_api_home'),                      # C4
      path('api/customer/areas/', views_customer_home.api_areas, name='customer_api_areas'),                   # C4
      path('api/customer/area/', views_customer_home.api_area_set, name='customer_api_area_set'),              # C4
@@ -1263,6 +1269,7 @@ urlpatterns = [
      path('api/vendor/logout/', views_vendor_api.api_logout, name='vendor_api_logout'),
      path('api/vendor/me/', views_vendor_api.api_me, name='vendor_api_me'),
      path('api/vendor/push-token/', views_vendor_api.api_push_token, name='vendor_api_push_token'),
+     path('api/vendor/usage/ping/', views_vendor_api.api_usage_ping, name='vendor_api_usage_ping'),
      path('api/vendor/dashboard/', views_vendor_api.api_dashboard, name='vendor_api_dashboard'),
      path('api/vendor/store/open/', views_vendor_api.api_store_open, name='vendor_api_store_open'),
      path('api/vendor/orders/', views_vendor_api.api_orders, name='vendor_api_orders'),

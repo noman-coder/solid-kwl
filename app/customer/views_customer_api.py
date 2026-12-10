@@ -419,6 +419,20 @@ MAX_PUSH_TOKENS = 5     # maximum number of phones per customer
 
 
 @customer_api(['POST'])
+def api_usage_ping(request, profile):
+    """Usage time: app screen par khuli ho to har 30 sec ping (UserDailyUsage, platform = app).
+    Body (optional): {app_version}. Kabhi error nahi deta - tracking app ko kabhi nahi rokti."""
+    from ..usage_tracking import record_ping
+    try:
+        d = _data(request)
+        ver = str(d.get('app_version') or '').strip()[:20] if isinstance(d, dict) else ''
+    except Exception:
+        ver = ''
+    record_ping(profile.user, 'app', 'customer', ver)
+    return JsonResponse({'ok': True})
+
+
+@customer_api(['POST'])
 def api_push_token(request, profile):
     """The app registers its FCM token here (after login and whenever the token changes).
 

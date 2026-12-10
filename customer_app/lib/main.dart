@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'screens/shell.dart';
 import 'services/app_state.dart';
 import 'services/net_fix.dart';
+import 'services/usage_tracker.dart';
 import 'services/push.dart';
 import 'theme.dart';
 import 'utils.dart' show kAppName;
@@ -32,6 +33,7 @@ Future<void> main() async {
     final state = AppState();
     unawaited(state.init()); // read the token / saved customer (the splash is shown until then)
     runApp(CustomerApp(state: state));
+    UsageTracker.instance.start(); // usage time: sirf jab app screen par ho
   }, (error, stack) => debugPrint('Zone error: $error'));
 }
 

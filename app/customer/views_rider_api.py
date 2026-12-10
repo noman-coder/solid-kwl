@@ -182,6 +182,20 @@ MAX_PUSH_TOKENS = 5     # ek rider ke zyada se zyada itne phone
 
 
 @rider_api(['POST'])
+def api_usage_ping(request, rider):
+    """Usage time: app screen par khuli ho to har 30 sec ping (UserDailyUsage, platform = app).
+    Body (optional): {app_version}. Kabhi error nahi deta - tracking app ko kabhi nahi rokti."""
+    from ..usage_tracking import record_ping
+    try:
+        d = _data(request)
+        ver = str(d.get('app_version') or '').strip()[:20] if isinstance(d, dict) else ''
+    except Exception:
+        ver = ''
+    record_ping(rider.user, 'app', 'rider', ver)
+    return JsonResponse({'ok': True})
+
+
+@rider_api(['POST'])
 def api_push_token(request, rider):
     """App apna FCM token yahan register karti hai (login ke baad aur token badalne par)."""
     d = _data(request)

@@ -7,6 +7,7 @@ import 'services/api.dart';
 import 'services/push.dart';
 import 'services/tracker.dart';
 import 'services/net_fix.dart';
+import 'services/usage_tracker.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -15,6 +16,7 @@ Future<void> main() async {
   await DnsFallbackOverrides.start(); // local HTTPS tunnel (DoH ke liye)
   await Push.init(); // Firebase (push notification). Config na ho to khamoshi se band.
   runApp(const RiderApp());
+  UsageTracker.instance.start(); // usage time: sirf jab app screen par ho
 }
 
 class RiderApp extends StatefulWidget {

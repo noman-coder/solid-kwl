@@ -108,6 +108,9 @@ def _close_login(user, tag):
     user.is_active = False
     user.set_unusable_password()
     user.save()
+    # Usage time (UserDailyUsage) is user ka personal data hai: account delete par sirf ISI user ki rows hatti hain.
+    from ..models import UserDailyUsage
+    UserDailyUsage.objects.filter(user=user).delete()
 
 
 # ============================================

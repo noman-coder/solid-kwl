@@ -160,8 +160,12 @@ class _PermissionsHelpScreenState extends State<PermissionsHelpScreen> with Widg
                 title: 'Battery: Unrestricted',
                 help: 'Otherwise the phone may close the app in the background, and alerts can be late or missing.',
                 ok: _battery,
-                actionLabel: 'Allow',
-                onAction: () => _ask(Permission.ignoreBatteryOptimizations.request),
+                actionLabel: 'Open settings',
+                // No REQUEST_IGNORE_BATTERY_OPTIMIZATIONS (Play policy): user changes it in App settings.
+                onAction: () async {
+                  await openAppSettings();
+                  _check();
+                },
               ),
               const SizedBox(height: 8),
               Card(

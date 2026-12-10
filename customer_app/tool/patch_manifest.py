@@ -15,7 +15,8 @@ PERMS = [
     'android.permission.INTERNET',
     'android.permission.POST_NOTIFICATIONS',     # order status alert (Android 13+), Phase C11
     'android.permission.VIBRATE',
-    'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',   # "Battery: Unrestricted" ki madad (Phase C11)
+    # REQUEST_IGNORE_BATTERY_OPTIMIZATIONS hata di: Google Play shopping app ko ye permission nahi deta.
+    # Battery setting ab user khud App Settings se karta hai (permissions_help.dart).
     'android.permission.ACCESS_COARSE_LOCATION',
     'android.permission.ACCESS_FINE_LOCATION',
 ]

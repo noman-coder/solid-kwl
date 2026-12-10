@@ -12,6 +12,7 @@ import 'services/app_state.dart';
 import 'services/prefs.dart';
 import 'services/push.dart';
 import 'services/net_fix.dart';
+import 'services/usage_tracker.dart';
 import 'theme.dart';
 import 'utils.dart' show kAppName;
 import 'widgets/crash_view.dart';
@@ -34,6 +35,7 @@ Future<void> main() async {
     await Prefs.load(); // alert pasand (banner / awaaz / vibration)
     await Push.init(); // Firebase config na ho to khamoshi se band
     runApp(const VendorApp());
+    UsageTracker.instance.start(); // usage time: sirf jab app screen par ho
   }, (error, stack) => debugPrint('Zone error: $error'));
 }
 

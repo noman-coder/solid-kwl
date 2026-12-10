@@ -791,6 +791,20 @@ class Api {
   }
 
   /// Push notification token (FCM) server par register karo (app side Phase V7 mein use hoga).
+  /// Usage time ping (UsageTracker har 30 sec, sirf jab app screen par ho). Khamosh: dobara try nahi,
+  /// offline banner / logout par asar nahi, koi error nahi phenkta.
+  static Future<void> usagePing() async {
+    final t = token;
+    if (t == null) return;
+    try {
+      await http
+          .post(_u('/api/vendor/usage/ping/'),
+              headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': 'Bearer $t'},
+              body: jsonEncode({'app_version': kAppVersion}))
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {}
+  }
+
   static Future<void> registerPushToken(String pushToken) async {
     await _req('POST', '/api/vendor/push-token/', body: {'token': pushToken, 'platform': 'android'});
   }

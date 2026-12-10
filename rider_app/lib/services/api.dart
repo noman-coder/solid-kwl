@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils.dart' show kAppVersion;
+
 /// Server fixed hai (app mein kahin dikhaya nahi jata, rider badal nahi sakta).
 /// Sirf developer build ke waqt badal sakta hai:  --dart-define=API_BASE=https://...
 const String kDefaultServer =
@@ -120,6 +122,20 @@ class Api {
   }
 
   /// Push notification token (FCM) server par register karo.
+  /// Usage time ping (UsageTracker har 30 sec, sirf jab app screen par ho). Khamosh: dobara try nahi,
+  /// offline banner / logout par asar nahi, koi error nahi phenkta.
+  static Future<void> usagePing() async {
+    final t = token;
+    if (t == null) return;
+    try {
+      await http
+          .post(_u('/api/rider/usage/ping/'),
+              headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': 'Bearer $t'},
+              body: jsonEncode({'app_version': kAppVersion}))
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {}
+  }
+
   static Future<void> registerPushToken(String pushToken) async {
     await _req('POST', '/api/rider/push-token/', body: {'token': pushToken, 'platform': 'android'});
   }

@@ -290,6 +290,20 @@ MAX_PUSH_TOKENS = 5     # ek vendor ke zyada se zyada itne phone
 
 
 @vendor_api(['POST'])
+def api_usage_ping(request, profile):
+    """Usage time: app screen par khuli ho to har 30 sec ping (UserDailyUsage, platform = app).
+    Body (optional): {app_version}. Kabhi error nahi deta - tracking app ko kabhi nahi rokti."""
+    from ..usage_tracking import record_ping
+    try:
+        d = _data(request)
+        ver = str(d.get('app_version') or '').strip()[:20] if isinstance(d, dict) else ''
+    except Exception:
+        ver = ''
+    record_ping(profile.user, 'app', 'vendor', ver)
+    return JsonResponse({'ok': True})
+
+
+@vendor_api(['POST'])
 def api_push_token(request, profile):
     """App apna FCM token yahan register karti hai (login ke baad aur token badalne par).
 

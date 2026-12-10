@@ -199,6 +199,7 @@ MIDDLEWARE = [
     'app.middleware.LiveVisitorMiddleware',
     'app.middleware.ShopTrafficMiddleware',
     'app.middleware.AdminActivityMiddleware',
+    'app.middleware.UsagePingMiddleware',      # usage time (web): kaun user web par kitni der raha
 ]
 
 try:                                   # serves /static/ when DEBUG is False (pip install whitenoise)
