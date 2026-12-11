@@ -110,6 +110,26 @@ def _consume_nonce(n):
     return True
 
 
+def _nonce_bytes(n):
+    """Nonce ko bytes mein badalta hai (url-safe / standard base64, padding ho ya na ho, sab chalta hai)."""
+    import base64
+    t = (n or '').strip().replace('+', '-').replace('/', '_').rstrip('=')
+    try:
+        return base64.urlsafe_b64decode(t + '=' * (-len(t) % 4))
+    except Exception:
+        return None
+
+
+def _nonce_equal(sent, got):
+    """Google nonce ko apne andaaz mein (padding / -_ / +/) wapas deta hai, isliye seedha == galat hota hai."""
+    if not sent or not got:
+        return False
+    if sent == got:
+        return True
+    a, b = _nonce_bytes(sent), _nonce_bytes(got)
+    return a is not None and a == b
+
+
 def _verify_core(token, nonce, info):
     """(ok, reason). Token Google se khol kar verdict dekhta hai. info mein verdicts bharta jata hai (ntfy ke liye)."""
     if not token or not nonce:
@@ -143,7 +163,10 @@ def _verify_core(token, nonce, info):
         'version': app.get('versionCode'),
         'cert': ','.join(app.get('certificateSha256Digest') or [])[:64],
     })
-    if req.get('nonce') != nonce:
+    if not _nonce_equal(nonce, req.get('nonce')):
+        # nonce ek dafa istemal ho chuka hai, isliye log karna mehfooz hai (diagnosis ke liye)
+        info['nonce_sent'] = nonce
+        info['nonce_got'] = req.get('nonce')
         return False, 'nonce_mismatch'
     if req.get('requestPackageName') != pkg:
         return False, 'package_mismatch'
@@ -181,7 +204,7 @@ def _ntfy(title, text, priority='default', tags=''):
 
 def _report(ok, reason, info):
     lines = [f"mode={mode()}", f"reason={reason}"]
-    for k in ('app', 'device', 'licence', 'package', 'version', 'cert', 'google_error'):
+    for k in ('app', 'device', 'licence', 'package', 'version', 'cert', 'google_error', 'nonce_sent', 'nonce_got'):
         if info.get(k) not in (None, ''):
             lines.append(f"{k}={info[k]}")
     _ntfy('Play Integrity ' + ('OK' if ok else 'FAIL'), '\n'.join(lines),
