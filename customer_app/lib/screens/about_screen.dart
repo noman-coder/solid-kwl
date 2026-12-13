@@ -167,9 +167,9 @@ class AboutScreen extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 14),
       decoration: BoxDecoration(
-        color: kBrandBlack,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: kBrandGold, width: 1.5),
+        border: Border.all(color: kBorder),
         boxShadow: kSoftShadow,
       ),
       child: Column(
@@ -178,37 +178,37 @@ class AboutScreen extends StatelessWidget {
           Center(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(20),
-              child: Image.asset('assets/icon/h88_logo.png', width: 92, height: 92),
+              child: Image.asset('assets/icon/h88_logo.png', width: 96, height: 96),
             ),
           ),
           const SizedBox(height: 10),
           const FittedBox(
             fit: BoxFit.scaleDown,
             child: Text.rich(
-              TextSpan(text: 'Hadi', children: [TextSpan(text: '88', style: TextStyle(color: kBrandGold))]),
+              TextSpan(text: 'Hadi', children: [TextSpan(text: '88', style: TextStyle(color: kOrange))]),
               style: TextStyle(
-                  color: kBrandCream, fontSize: 44, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic),
+                  color: kInk, fontSize: 44, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic),
             ),
           ),
           Text(kDevBrand.toUpperCase(),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kBrandGold, fontSize: 18, fontWeight: FontWeight.w900)),
+              style: const TextStyle(color: kOrangeDark, fontSize: 18, fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
           const Text('WE BUILD & PUBLISH YOUR APPS',
               textAlign: TextAlign.center,
-              style: TextStyle(color: kBrandCream, fontWeight: FontWeight.w800, fontStyle: FontStyle.italic)),
+              style: TextStyle(color: kInk, fontWeight: FontWeight.w800, fontStyle: FontStyle.italic)),
           const SizedBox(height: 6),
           const Text('$kDevName, Android and web developer',
-              textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 13)),
+              textAlign: TextAlign.center, style: TextStyle(color: kMuted, fontSize: 13)),
           const SizedBox(height: 20),
-          _service(Icons.tune_rounded, 'Apps made to your requirements', dark: true),
-          _service(Icons.devices_rounded, 'Android apps and web applications', dark: true),
-          _service(Icons.rocket_launch_rounded, 'Design and Play Store publishing', dark: true),
+          _service(Icons.tune_rounded, 'Apps made to your requirements'),
+          _service(Icons.devices_rounded, 'Android apps and web applications'),
+          _service(Icons.rocket_launch_rounded, 'Design and Play Store publishing'),
           const SizedBox(height: 8),
           FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: kBrandGold,
-              foregroundColor: kBrandBlack,
+              backgroundColor: kOrange,
+              foregroundColor: Colors.white,
               minimumSize: const Size.fromHeight(52),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
@@ -218,7 +218,7 @@ class AboutScreen extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: kBrandGold),
+            style: TextButton.styleFrom(foregroundColor: kOrangeDark),
             onPressed: () => _copy(context),
             icon: const Icon(Icons.copy_rounded, size: 16),
             label: const Text(kDevEmail, textAlign: TextAlign.center),
@@ -228,18 +228,18 @@ class AboutScreen extends StatelessWidget {
     );
   }
 
-  Widget _service(IconData icon, String text, {bool dark = false}) {
+  Widget _service(IconData icon, String text) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: dark ? const Color(0x26FFC928) : kOrangeSoft, borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, size: 20, color: dark ? kBrandGold : kOrangeDark),
+            decoration: BoxDecoration(color: kOrangeSoft, borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, size: 20, color: kOrangeDark),
           ),
           const SizedBox(width: 12),
-          Expanded(child: Text(text, style: TextStyle(color: dark ? kBrandCream : kInk, height: 1.3))),
+          Expanded(child: Text(text, style: const TextStyle(color: kInk, height: 1.3))),
         ],
       ),
     );
