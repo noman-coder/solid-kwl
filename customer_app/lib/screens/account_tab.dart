@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../utils.dart';
 import '../widgets/content_width.dart';
 import '../widgets/skeleton.dart';
+import 'about_screen.dart';
 import 'addresses_screen.dart';
 import 'change_password_screen.dart';
 import 'coupons_screen.dart';
@@ -110,7 +111,7 @@ class _Guest extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        const _Menu(children: [_HelpTile(), _PolicyTile()]),
+        const _Menu(children: [_HelpTile(), _PolicyTile(), _AboutTile()]),
         const SizedBox(height: 16),
         const _VersionText(),
       ],
@@ -397,5 +398,20 @@ class _VersionText extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text('$kAppName  -  Version $kAppVersion',
         textAlign: TextAlign.center, style: const TextStyle(color: kMuted, fontSize: 12));
+  }
+}
+
+/// About & Developer for guests (logged-in users reach it from Settings). No login needed.
+class _AboutTile extends StatelessWidget {
+  const _AboutTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(Icons.info_outline_rounded, color: kOrange),
+      title: const Text('About & Developer'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const AboutScreen())),
+    );
   }
 }

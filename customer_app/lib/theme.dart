@@ -12,6 +12,11 @@ const Color kMuted = Color(0xFF6B7280);
 const Color kBg = Color(0xFFFAF7F4);
 const Color kBorder = Color(0xFFEBE3DC);
 
+/// Developer brand (Hadi88 / A.Hadi Dev) - used only on the About screen.
+const Color kBrandBlack = Color(0xFF090909);
+const Color kBrandGold = Color(0xFFFFC928);
+const Color kBrandCream = Color(0xFFF5F0E1);
+
 /// A light card shadow (not too heavy, so it stays smooth even on low-RAM phones).
 const List<BoxShadow> kSoftShadow = [
   BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, 4)),

@@ -5,7 +5,7 @@ import '../theme.dart';
 import '../utils.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/content_width.dart';
-import 'splash_screen.dart' show kDevName, kDevEmail, kDevBrand, kDevHandle, kSplashTagline;
+import 'splash_screen.dart' show kDevName, kDevEmail, kDevBrand, kSplashTagline;
 
 /// About & Developer: app info, who built it, and a short note for people who want their own app.
 class AboutScreen extends StatelessWidget {
@@ -165,97 +165,81 @@ class AboutScreen extends StatelessWidget {
 
   Widget _developerCard(BuildContext context) {
     return Container(
-      clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: kBrandBlack,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: kBorder),
+        border: Border.all(color: kBrandGold, width: 1.5),
         boxShadow: kSoftShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Brand header: dark, clean, one orange accent
-          Container(
-            color: kInk,
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(kDevBrand,
-                      style: TextStyle(
-                          color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
-                ),
-                SizedBox(height: 4),
-                Text(kDevHandle,
-                    style: TextStyle(
-                        color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 1.5)),
-                SizedBox(height: 14),
-                SizedBox(
-                  width: 48,
-                  height: 4,
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(color: kOrange, shape: StadiumBorder()),
-                  ),
-                ),
-                SizedBox(height: 14),
-                Text(kDevName,
-                    style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
-                SizedBox(height: 2),
-                Text('Android and web developer', style: TextStyle(color: Colors.white70)),
-              ],
+          Center(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Image.asset('assets/icon/h88_logo.png', width: 92, height: 92),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('Want an app or website for your business?',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk)),
-                const SizedBox(height: 14),
-                _service(Icons.devices_rounded, 'Android apps and web applications'),
-                _service(Icons.storefront_rounded, 'Custom solutions for shops, delivery and services'),
-                _service(Icons.rocket_launch_rounded, 'Publishing on Google Play'),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  onPressed: () => _mail(context, 'I want an app built'),
-                  icon: const Icon(Icons.mail_outline_rounded, size: 20),
-                  label: const Text('Get in touch'),
-                ),
-                const SizedBox(height: 6),
-                TextButton.icon(
-                  onPressed: () => _copy(context),
-                  icon: const Icon(Icons.copy_rounded, size: 16),
-                  label: const Text(kDevEmail, textAlign: TextAlign.center),
-                ),
-              ],
+          const SizedBox(height: 10),
+          const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text.rich(
+              TextSpan(text: 'Hadi', children: [TextSpan(text: '88', style: TextStyle(color: kBrandGold))]),
+              style: TextStyle(
+                  color: kBrandCream, fontSize: 44, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic),
             ),
+          ),
+          Text(kDevBrand.toUpperCase(),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: kBrandGold, fontSize: 18, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          const Text('WE BUILD & PUBLISH YOUR APPS',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: kBrandCream, fontWeight: FontWeight.w800, fontStyle: FontStyle.italic)),
+          const SizedBox(height: 6),
+          const Text('$kDevName, Android and web developer',
+              textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 13)),
+          const SizedBox(height: 20),
+          _service(Icons.tune_rounded, 'Apps made to your requirements', dark: true),
+          _service(Icons.devices_rounded, 'Android apps and web applications', dark: true),
+          _service(Icons.rocket_launch_rounded, 'Design and Play Store publishing', dark: true),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: kBrandGold,
+              foregroundColor: kBrandBlack,
+              minimumSize: const Size.fromHeight(52),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: () => _mail(context, 'I want an app built'),
+            icon: const Icon(Icons.mail_outline_rounded, size: 20),
+            label: const Text('Get in touch'),
+          ),
+          const SizedBox(height: 6),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: kBrandGold),
+            onPressed: () => _copy(context),
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text(kDevEmail, textAlign: TextAlign.center),
           ),
         ],
       ),
     );
   }
 
-  Widget _service(IconData icon, String text) {
+  Widget _service(IconData icon, String text, {bool dark = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: kOrangeSoft, borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, size: 20, color: kOrangeDark),
+            decoration: BoxDecoration(color: dark ? const Color(0x26FFC928) : kOrangeSoft, borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, size: 20, color: dark ? kBrandGold : kOrangeDark),
           ),
           const SizedBox(width: 12),
-          Expanded(child: Text(text, style: const TextStyle(color: kInk, height: 1.3))),
+          Expanded(child: Text(text, style: TextStyle(color: dark ? kBrandCream : kInk, height: 1.3))),
         ],
       ),
     );
