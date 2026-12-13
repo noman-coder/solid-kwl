@@ -6,7 +6,7 @@ import '../utils.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/content_width.dart';
 import '../widgets/section_header.dart';
-import 'splash_screen.dart' show kDevName, kDevEmail;
+import 'splash_screen.dart' show kDevName, kDevEmail, kSplashTagline;
 
 /// About & Developer: app info, who built it, and a short note for people who want their own app.
 class AboutScreen extends StatelessWidget {
