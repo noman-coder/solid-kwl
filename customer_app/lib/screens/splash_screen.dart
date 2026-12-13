@@ -7,6 +7,8 @@ import '../widgets/app_logo.dart';
 /// Branding text of the opening screen (the app name itself comes from kAppName / the workflow's APP_NAME).
 const String kSplashTagline = 'Every shop in your city, at your doorstep';
 const String kDevName = 'M.Noman Ikram';
+const String kDevBrand = 'A.Hadi Dev';
+const String kDevHandle = 'Hadi88';
 const String kDevEmail = 'nomistorage3@gmail.com';
 
 /// Animated opening screen: logo pops in, the name and tagline slide up,
