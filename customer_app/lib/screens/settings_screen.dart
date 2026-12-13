@@ -9,6 +9,7 @@ import '../utils.dart';
 import '../widgets/content_width.dart';
 import '../widgets/section_header.dart';
 import '../widgets/skeleton.dart';
+import 'about_screen.dart';
 import 'help_screen.dart';
 import 'login.dart';
 import 'permissions_help.dart';
@@ -169,10 +170,13 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       }
                     },
                   ),
-                  const ListTile(
-                    leading: Icon(Icons.info_outline_rounded, color: kOrange),
-                    title: Text('App version'),
-                    trailing: Text(kAppVersion, style: TextStyle(color: kMuted)),
+                  ListTile(
+                    leading: const Icon(Icons.info_outline_rounded, color: kOrange),
+                    title: const Text('About & Developer'),
+                    subtitle: const Text('Version $kAppVersion'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context)
+                        .push<void>(MaterialPageRoute<void>(builder: (_) => const AboutScreen())),
                   ),
                 ]),
               ],

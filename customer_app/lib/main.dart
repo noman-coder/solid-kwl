@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'screens/shell.dart';
+import 'screens/splash_screen.dart';
 import 'services/app_state.dart';
 import 'services/net_fix.dart';
 import 'services/usage_tracker.dart';
@@ -61,55 +62,42 @@ class CustomerApp extends StatelessWidget {
   }
 }
 
-/// Splash until the token is read from the phone, then the shell (the shell opens for guests and logged-in customers alike).
-class _Gate extends StatelessWidget {
+/// Animated splash (shown at least [_kSplashMin] so the branding is seen), then the shell
+/// (the shell opens for guests and logged-in customers alike).
+const Duration _kSplashMin = Duration(milliseconds: 2800);
+
+class _Gate extends StatefulWidget {
   const _Gate();
+
+  @override
+  State<_Gate> createState() => _GateState();
+}
+
+class _GateState extends State<_Gate> {
+  bool _minDone = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(_kSplashMin, () {
+      if (mounted) setState(() => _minDone = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    final showSplash = state.booting || !_minDone;
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 250),
-      child: state.booting ? const _Splash(key: ValueKey('splash')) : const CustomerShell(key: ValueKey('shell')),
-    );
-  }
-}
-
-class _Splash extends StatelessWidget {
-  const _Splash({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kOrange,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 108,
-              height: 108,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(30),
-              ),
-              child: const Icon(Icons.shopping_bag_rounded, size: 60, color: Colors.white),
-            ),
-            const SizedBox(height: 18),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 24),
-              child: Text(kAppName,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Colors.white)),
-            ),
-            const SizedBox(height: 22),
-            const SizedBox(
-                width: 26,
-                height: 26,
-                child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white)),
-          ],
-        ),
-      ),
+      duration: const Duration(milliseconds: 400),
+      child: showSplash ? const SplashScreen(key: ValueKey('splash')) : const CustomerShell(key: ValueKey('shell')),
     );
   }
 }
