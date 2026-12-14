@@ -26,6 +26,10 @@ import 'integrity.dart';
 const String kDefaultServer =
     String.fromEnvironment('API_BASE', defaultValue: 'https://khanewalconnect.store');
 
+/// Where "Update now" takes the customer (Google Play page of this app). The server may send its own `store_url`.
+const String kPlayStoreUrl = String.fromEnvironment('PLAY_URL',
+    defaultValue: 'https://play.google.com/store/apps/details?id=com.khanewal.customer.app');
+
 class ApiException implements Exception {
   final String message;
   final int status;
@@ -54,6 +58,7 @@ class ApiException implements Exception {
 /// The Customer app's connection to the server (Bearer token, JSON). Customer API: `/api/customer/...`.
 class Api {
   static const String server = kDefaultServer;
+  static const String playStoreUrl = kPlayStoreUrl;
 
   /// Token issued after login (30 days). Null = guest.
   static String? token;
@@ -382,6 +387,10 @@ class Api {
           .timeout(const Duration(seconds: 15));
     } catch (_) {}
   }
+
+  /// Newest version info (works for guests too): {latest_code, latest_version, min_code, message, store_url}.
+  static Future<Map<String, dynamic>> appVersionInfo(int build) async =>
+      _req('GET', '/api/customer/app-version/?build=$build', notifyAuth: false);
 
   static Future<void> registerPushToken(String pushToken) async {
     await _req('POST', '/api/customer/push-token/', body: {'token': pushToken, 'platform': 'android'});

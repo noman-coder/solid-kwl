@@ -4,6 +4,7 @@ import '../models/notifications.dart';
 import '../services/api.dart';
 import '../services/app_state.dart';
 import '../services/push.dart';
+import '../services/update_checker.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/content_width.dart';
@@ -171,9 +172,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     },
                   ),
                   ListTile(
+                    leading: const Icon(Icons.system_update_rounded, color: kOrange),
+                    title: const Text('Check for update'),
+                    subtitle: const Text('Version $kAppVersion'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => UpdateChecker.manual(context),
+                  ),
+                  ListTile(
                     leading: const Icon(Icons.info_outline_rounded, color: kOrange),
                     title: const Text('About & Developer'),
-                    subtitle: const Text('Version $kAppVersion'),
+                    subtitle: const Text('Developer and contact'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context)
                         .push<void>(MaterialPageRoute<void>(builder: (_) => const AboutScreen())),

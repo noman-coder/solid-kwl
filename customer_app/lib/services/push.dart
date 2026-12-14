@@ -44,6 +44,9 @@ class PushTarget {
 
   /// Alert for a new coupon / offer (Offers channel).
   bool get isOffer => type == 'offer';
+
+  /// "A new version is on Google Play" (sent to the `app_updates` topic; data: type = app_update).
+  bool get isUpdate => type == 'app_update';
 }
 
 /// Push notification (Firebase Cloud Messaging) - Phase C11.
@@ -65,6 +68,9 @@ class Push {
   /// The server (customer_push.py) sends to these channel IDs.
   static const String orderChannel = 'order_updates';
   static const String offersChannel = 'offers';
+
+  /// Every phone with the app joins this topic, so one message can reach all customers (Firebase console -> Messaging).
+  static const String updatesTopic = 'app_updates';
 
   static bool ready = false;
   static bool _started = false;
@@ -120,6 +126,13 @@ class Push {
     } catch (e) {
       debugPrint('Push channels could not be created: $e');
     }
+    unawaited(_joinUpdates());
+  }
+
+  static Future<void> _joinUpdates() async {
+    try {
+      await FirebaseMessaging.instance.subscribeToTopic(updatesTopic).timeout(const Duration(seconds: 15));
+    } catch (_) {} // no internet: it is tried again the next time the app starts / after login
   }
 
   /// Is notification permission granted? (Always true on Android 12 and older.)
@@ -153,6 +166,7 @@ class Push {
     _started = true;
     try {
       token = await FirebaseMessaging.instance.getToken();
+      unawaited(_joinUpdates()); // a new token (after logout / login) must join the topic again
       _registered = false;
       await ensureRegistered();
       _subs.add(FirebaseMessaging.instance.onTokenRefresh.listen((t) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/update_checker.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/app_logo.dart';
@@ -64,6 +65,12 @@ class AboutScreen extends StatelessWidget {
                     _featuresCard(),
                     const SizedBox(height: 14),
                     _appInfoCard(),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () => UpdateChecker.manual(context),
+                      icon: const Icon(Icons.system_update_rounded, size: 20),
+                      label: const Text('Check for update'),
+                    ),
                     const SizedBox(height: 14),
                     _developerCard(context),
                   ],

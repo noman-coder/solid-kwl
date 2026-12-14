@@ -5,7 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 const String kAppName = String.fromEnvironment('APP_NAME', defaultValue: 'Customer App');
 
 /// App version (keep in sync with the version in pubspec.yaml).
-const String kAppVersion = '1.0.4 (21)';
+const String kAppVersion = '1.0.5 (22)';
 
 /// Turn any value into safe text (null -> '').
 String s(dynamic v) => v == null ? '' : v.toString();

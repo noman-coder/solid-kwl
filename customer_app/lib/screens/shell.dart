@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/app_state.dart';
 import '../services/push.dart';
+import '../services/update_checker.dart';
 import '../theme.dart';
 import '../utils.dart' show kAppName;
 import '../widgets/app_logo.dart';
@@ -48,6 +49,12 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
     Push.onMessage = _onPushMessage;
     Push.onOpen = _openTarget;
     _pendingOpen = Push.takePendingOpen();
+    // New version on Google Play? (a short delay so the splash has finished fading out)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future<void>.delayed(const Duration(milliseconds: 700), () {
+        if (mounted) unawaited(UpdateChecker.auto(context));
+      });
+    });
   }
 
   @override
@@ -76,6 +83,7 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
   void didChangeAppLifecycleState(AppLifecycleState s) {
     // App is back in the foreground: refresh order screens + push token to the server (so it gets through if the internet was off)
     if (s == AppLifecycleState.resumed && mounted) {
+      unawaited(UpdateChecker.auto(context)); // (not more often than every 20 minutes)
       final st = AppScope.read(context);
       if (st.loggedIn) {
         st.ordersChanged();
@@ -108,6 +116,10 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
   /// App is open and a push arrived: refresh order screens + in-app banner (no banner if the offers channel is off).
   Future<void> _onPushMessage(PushTarget t) async {
     if (!mounted) return;
+    if (t.isUpdate) {
+      unawaited(UpdateChecker.auto(context, force: true));
+      return;
+    }
     final st = AppScope.read(context);
     if (!st.loggedIn) return;
     st.ordersChanged();
@@ -127,6 +139,10 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
   /// Tap on a notification / banner: open order detail (or Home).
   void _openTarget(PushTarget t) {
     if (!mounted) return;
+    if (t.isUpdate) {
+      unawaited(UpdateChecker.auto(context, force: true));
+      return;
+    }
     final st = AppScope.read(context);
     if (st.sessionLoading) {
       _pendingOpen = t; // the customer is still loading: it will open as soon as it loads
