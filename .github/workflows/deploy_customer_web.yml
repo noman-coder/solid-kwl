@@ -1,0 +1,52 @@
+name: Deploy Customer Web (Firebase Hosting)
+
+# Alag workflow: sirf customer_web/ ko build karke Firebase Hosting par daalta hai.
+# APK / release / deploy.yml workflows ko bilkul nahi chhuta.
+# Manual: GitHub > Actions > "Deploy Customer Web (Firebase Hosting)" > Run workflow
+#
+# Ek baar ka setup (GitHub > Settings > Secrets and variables > Actions):
+#   Secret   FIREBASE_SERVICE_ACCOUNT  Firebase service account JSON ka poora text
+#                                      (Firebase console > Project settings > Service accounts > Generate new private key)
+#   Variable FIREBASE_PROJECT_ID       Firebase project id (jaise my-project-123)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'customer_web/**'
+      - '.github/workflows/deploy_customer_web.yml'
+
+env:
+  API_BASE: 'https://khanewalconnect.store'
+  APP_NAME: 'Khanewal Connect'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: customer_web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Web folder banao (sirf web platform; lib/ aur pubspec ko nahi chhuta)
+        run: flutter create --platforms=web --project-name kconn_customer_web .
+
+      - run: flutter pub get
+
+      - name: Build web
+        run: flutter build web --release --dart-define=API_BASE=${{ env.API_BASE }} --dart-define=APP_NAME="${{ env.APP_NAME }}"
+
+      - name: Firebase Hosting par deploy
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
+          channelId: live
+          entryPoint: customer_web

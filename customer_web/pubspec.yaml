@@ -1,0 +1,32 @@
+name: kconn_customer_web
+description: Khanewal Connect Customer - WEB version (no push notifications)
+publish_to: 'none'
+version: 1.0.5+22
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  shared_preferences: ^2.3.2
+  url_launcher: ^6.3.0
+  # Phase C4: GPS se area, aur tasveeren (cache ke sath)
+  geolocator: ^13.0.1
+  cached_network_image: ^3.4.1
+  # Phase C5: store ka link share karna
+  share_plus: ^10.1.4
+  # Phase C10: live tracking map (OpenStreetMap, free)
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/app_icon.png
+    - assets/icon/h88_logo.png
+
