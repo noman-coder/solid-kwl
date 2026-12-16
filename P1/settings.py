@@ -208,6 +208,22 @@ try:                                   # serves /static/ when DEBUG is False (pi
 except ImportError:
     pass
 
+# --- CORS (sirf Flutter WEB customer app ke liye: customer_web, Firebase Hosting) ---
+# .env mein:  CORS_WEB_ORIGINS=https://<project-id>.web.app,https://<project-id>.firebaseapp.com
+# Khali / na ho to kuch nahi badalta (purana behaviour). Package na ho (pip install django-cors-headers) to bhi
+# server normal chalta hai (sirf ek warning). Sirf /api/customer/ ke liye allow hota hai.
+_cors_origins = [o.strip() for o in os.environ.get('CORS_WEB_ORIGINS', '').split(',') if o.strip()]
+if _cors_origins:
+    try:
+        import corsheaders  # noqa: F401
+        INSTALLED_APPS.append('corsheaders')
+        MIDDLEWARE.insert(1, 'corsheaders.middleware.CorsMiddleware')
+        CORS_ALLOWED_ORIGINS = _cors_origins
+        CORS_URLS_REGEX = r'^/api/customer/.*$'
+        CORS_ALLOW_HEADERS = ['authorization', 'content-type', 'accept', 'x-integrity-nonce', 'x-integrity-token']
+    except ImportError:
+        print('[CORS] CORS_WEB_ORIGINS set hai lekin django-cors-headers install nahi: pip install django-cors-headers')
+
 AUTHENTICATION_BACKENDS = [
     'axes.backends.AxesStandaloneBackend',
     'django.contrib.auth.backends.ModelBackend',
