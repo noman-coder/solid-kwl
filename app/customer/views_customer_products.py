@@ -26,6 +26,7 @@ Rules:
 - Privacy: store coordinates are never returned. The real stock quantity is shown only when low (low_stock).
 - No migration.
 """
+from app.img_optimize import cdn_url
 import logging
 from decimal import Decimal
 
@@ -335,7 +336,7 @@ def _gallery(p):
     """Product images. There is only one photo for now: (small, full). Empty list if there is no photo."""
     full = None
     try:
-        full = p.image.url if p.image else None
+        full = cdn_url(p.image.url, 800) if p.image else None
     except ValueError:
         full = None
     if not full:

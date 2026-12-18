@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 {% load static %}
 
 {% block title %}✏️ Edit Product{% endblock %}
@@ -189,7 +190,7 @@
                         <!-- Existing Image -->
                         {% if product.image %}
                         <div id="existingImage" class="mb-3">
-                            <img src="{{ product.image.url }}" 
+                            <img src="{{ product.image.url|cdn:600 }}" 
                                  alt="{{ product.name }}" 
                                  class="img-fluid rounded"
                                  style="max-height: 250px; border: 3px solid #10b981;">

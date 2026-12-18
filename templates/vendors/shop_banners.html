@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 {% load static %}
 
 {% block title %}Shop Banners{% endblock %}
@@ -56,7 +57,7 @@
   {% if banners %}
     {% for b in banners %}
     <div class="bn-row {% if b.state != 'live' %}is-dim{% endif %}">
-      <div class="bn-thumb"><img src="{{ b.image.url }}" alt="{{ b.title }}" loading="lazy"></div>
+      <div class="bn-thumb"><img src="{{ b.image.url|cdn:1200 }}" alt="{{ b.title }}" loading="lazy"></div>
 
       <div class="bn-info">
         <p class="bn-title">{{ b.title }}

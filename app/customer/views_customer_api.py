@@ -23,6 +23,7 @@ Rules:
 - Login lockout: 5 wrong attempts per phone + IP -> 10 minutes. A blocked (is_active=False) account gets a clear message.
 - Passwords / tokens / OTPs are never logged.
 """
+from app.img_optimize import cdn_url
 import json
 import logging
 from functools import wraps
@@ -233,7 +234,7 @@ def _login_key(phone, ip):
 
 def _media_url(f):
     try:
-        return f.url if f else None
+        return cdn_url(f.url, 800) if f else None
     except ValueError:
         return None
 

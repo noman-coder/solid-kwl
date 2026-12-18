@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -283,7 +284,7 @@ class _Header extends StatelessWidget {
             SizedBox(
               height: 110,
               width: double.infinity,
-              child: Image.network(Api.absUrl(st.cover!), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
+              child: CachedNetworkImage(imageUrl: Api.absUrl(st.cover!), fit: BoxFit.cover, errorWidget: (_, __, ___) => const SizedBox()),
             ),
           Padding(
             padding: const EdgeInsets.all(14),
@@ -292,7 +293,7 @@ class _Header extends StatelessWidget {
                 CircleAvatar(
                   radius: 26,
                   backgroundColor: kTeal.withValues(alpha: 0.12),
-                  backgroundImage: st.logo != null ? NetworkImage(Api.absUrl(st.logo!)) : null,
+                  backgroundImage: st.logo != null ? CachedNetworkImageProvider(Api.absUrl(st.logo!)) : null,
                   child: st.logo == null
                       ? Text(st.name.isEmpty ? 'S' : st.name.substring(0, 1).toUpperCase(),
                           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kTeal))
@@ -1032,7 +1033,7 @@ class _BrandingScreenState extends State<_BrandingScreen> with _StoreUi {
     if (file != null) {
       img = Image.file(file, fit: BoxFit.cover);
     } else if (!removed && url != null) {
-      img = Image.network(Api.absUrl(url), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined));
+      img = CachedNetworkImage(imageUrl: Api.absUrl(url), fit: BoxFit.cover, errorWidget: (_, __, ___) => const Icon(Icons.broken_image_outlined));
     } else {
       img = Icon(isLogo ? Icons.storefront_outlined : Icons.landscape_outlined, size: 40, color: Colors.black38);
     }

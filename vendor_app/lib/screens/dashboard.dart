@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../models/dashboard.dart';
@@ -376,7 +377,7 @@ class _StoreHeader extends StatelessWidget {
                 CircleAvatar(
                   radius: 24,
                   backgroundColor: kTeal.withValues(alpha: 0.13),
-                  backgroundImage: hasLogo ? NetworkImage(Api.absUrl(vendor.logo!)) : null,
+                  backgroundImage: hasLogo ? CachedNetworkImageProvider(Api.absUrl(vendor.logo!)) : null,
                   onBackgroundImageError: hasLogo ? (_, __) {} : null,
                   child: hasLogo
                       ? null

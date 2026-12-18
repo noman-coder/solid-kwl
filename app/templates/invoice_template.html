@@ -1,3 +1,4 @@
+{% load media_tags %}
 <!-- ✅ UPDATED invoice_template.html WITH FULL COMPANY INFO -->
 <!DOCTYPE html>
 <html lang="en">
@@ -115,7 +116,7 @@
     <div class="invoice-container">
         <!-- Header Section -->
         <div class="invoice-header">
-            {% if company.logo %}<img src="{{ company.logo.url }}" height="60px"><br>{% endif %}
+            {% if company.logo %}<img src="{{ company.logo.url|cdn:300 }}" height="60px"><br>{% endif %}
             <h1> Invoice </h1>
             <h3>{{ company.name }}</h3>
             {% if company.tagline %}<p><em>{{ company.tagline }}</em></p>{% endif %}

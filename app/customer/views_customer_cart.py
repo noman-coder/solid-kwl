@@ -38,6 +38,7 @@ Rules:
   (two phones / two taps must not undo each other's work).
 - Migration 0066: only the new CustomerCart table (additive).
 """
+from app.img_optimize import cdn_url
 import logging
 from decimal import Decimal
 
@@ -116,7 +117,7 @@ def _item_for(p, qty):
         'name': p.name,
         'price': float(get_product_final_price(p)),
         'quantity': qty,
-        'image': p.image.url if p.image else None,
+        'image': cdn_url(p.image.url, 300) if p.image else None,
         'vendor_id': p.vendor_id or 0,
     }
 
@@ -186,7 +187,7 @@ def build_cart(items, customer=None):
         stock = _stock_of(p)
 
         ni = dict(it)
-        ni.update({'name': p.name, 'price': float(final), 'image': p.image.url if p.image else None,
+        ni.update({'name': p.name, 'price': float(final), 'image': cdn_url(p.image.url, 300) if p.image else None,
                    'vendor_id': p.vendor_id or 0})
         was = it.get('price_was')
         if abs(final - stored_price) >= CENT and stored_price > 0:

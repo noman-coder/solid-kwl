@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -61,7 +62,7 @@ Widget _thumb(String? url, {double size = 54}) {
     borderRadius: BorderRadius.circular(10),
     child: url == null
         ? ph
-        : Image.network(Api.absUrl(url), width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ph),
+        : CachedNetworkImage(imageUrl: Api.absUrl(url), width: size, height: size, fit: BoxFit.cover, errorWidget: (_, __, ___) => ph),
   );
 }
 

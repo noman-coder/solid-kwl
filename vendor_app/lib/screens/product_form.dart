@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1289,7 +1290,7 @@ class _PhotoPreview extends StatelessWidget {
     if (file != null) {
       child = Image.file(file!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => empty());
     } else if (networkUrl != null) {
-      child = Image.network(Api.absUrl(networkUrl!), fit: BoxFit.cover, errorBuilder: (_, __, ___) => empty());
+      child = CachedNetworkImage(imageUrl: Api.absUrl(networkUrl!), fit: BoxFit.cover, errorWidget: (_, __, ___) => empty());
     } else {
       child = empty();
     }
@@ -1346,8 +1347,8 @@ class _PhotoReviewCard extends StatelessWidget {
     if (file != null) {
       thumb = Image.file(file!, width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox());
     } else if (oldUrl != null) {
-      thumb = Image.network(Api.absUrl(oldUrl!),
-          width: 64, height: 64, fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, __, ___) => const SizedBox());
+      thumb = CachedNetworkImage(imageUrl: Api.absUrl(oldUrl!),
+          width: 64, height: 64, fit: BoxFit.cover, memCacheWidth: 200, errorWidget: (_, __, ___) => const SizedBox());
     } else {
       thumb = const Icon(Icons.photo_camera_outlined, color: Colors.black38);
     }

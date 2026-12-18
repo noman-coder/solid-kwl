@@ -1,4 +1,5 @@
 {% extends 'customer_portal/base_shop.html' %}
+{% load media_tags %}
 {% block bottom_nav %}{% endblock %}
 {% load static %}
 
@@ -73,7 +74,7 @@
                 {% with p=r.product %}
                 <div class="vq-row" data-orig-price="{{ p.original_price|floatformat:2 }}" data-orig-disc="{{ p.discount_percentage|floatformat:2 }}">
                     <input type="hidden" name="ids" value="{{ p.id }}">
-                    {% if p.image %}<img src="{{ p.image.url }}" class="vq-thumb" alt="" loading="lazy">{% else %}<div class="vq-thumb"></div>{% endif %}
+                    {% if p.image %}<img src="{{ p.image.url|cdn:400 }}" class="vq-thumb" alt="" loading="lazy">{% else %}<div class="vq-thumb"></div>{% endif %}
                     <div class="vq-name">{{ p.name }}
                         <small>{% if p.approval_status != 'approved' %}{{ p.get_approval_status_display }}{% elif not p.is_active %}Hidden{% else %}Live{% endif %}{% if p.unit %} &middot; {{ p.unit }}{% endif %}</small>
                     </div>

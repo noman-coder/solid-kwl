@@ -2,14 +2,19 @@
 Phase V17: small (thumbnail) images for list screens.
 
 Fetching full photos in app lists (products / offers) wastes data and memory. This serves small JPEGs
-(`media/thumbs/<size>/...`). The original photo is never changed. Local file storage only; on storage like
-Cloudinary, or on any problem, the original photo link is returned (never crashes).
+(`media/thumbs/<size>/...`). The original photo is never changed.
+Local file storage: a small JPEG is made on disk.
+Cloudinary storage: the link gets a light transformation (f_auto,q_auto,w_<size>,c_limit) so the phone downloads a
+small photo instead of the full one (see app/img_optimize.py).
+On any problem, the original photo link is returned (never crashes).
 """
 import hashlib
 import logging
 import os
 
 from django.conf import settings
+
+from app.img_optimize import cdn_url
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +33,7 @@ def thumb_url(field, size=THUMB_SIZE):
     try:
         src = field.path                       # NotImplementedError on cloud storage -> original link
         if not os.path.isfile(src):
-            return original
+            return cdn_url(original, size)
         key = hashlib.sha1(field.name.encode('utf-8')).hexdigest()[:20]
         rel = f'thumbs/{size}/{key}.jpg'
         dst = os.path.join(settings.MEDIA_ROOT, *rel.split('/'))
@@ -49,6 +54,6 @@ def thumb_url(field, size=THUMB_SIZE):
                 im.save(tmp, 'JPEG', quality=THUMB_QUALITY, optimize=True)
             os.replace(tmp, dst)
         return settings.MEDIA_URL.rstrip('/') + '/' + rel
-    except Exception:                         # NotImplementedError, bad photo, permission ... - original link is used
+    except Exception:                         # NotImplementedError (cloud storage), bad photo, permission ...
         logger.debug('thumb fallback for %s', getattr(field, 'name', ''), exc_info=True)
-        return original
+        return cdn_url(original, size)        # Cloudinary -> small light link; any other storage -> original link

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 {% load static %}
 
 {% block title %}{% if banner %}Edit Banner{% else %}Add Banner{% endif %}{% endblock %}
@@ -118,13 +119,13 @@
           <div class="bf-card mb-3">
             <div class="fw-bold mb-2">Preview &mdash; computer</div>
             <div class="bf-prev" id="prevDesktop">
-              {% if banner and banner.image %}<img src="{{ banner.image.url }}" alt="">{% else %}Image chunne par yahan dikhegi{% endif %}
+              {% if banner and banner.image %}<img src="{{ banner.image.url|cdn:1200 }}" alt="">{% else %}Image chunne par yahan dikhegi{% endif %}
             </div>
           </div>
           <div class="bf-card">
             <div class="fw-bold mb-2">Preview &mdash; mobile</div>
             <div class="bf-prev mobile" id="prevMobile">
-              {% if banner and banner.image %}<img src="{{ banner.image.url }}" alt="">{% else %}Preview{% endif %}
+              {% if banner and banner.image %}<img src="{{ banner.image.url|cdn:1200 }}" alt="">{% else %}Preview{% endif %}
             </div>
             <div class="text-muted bf-note mt-2">Image ke kinare kat sakte hain (computer par 3:1, mobile par 2:1). Zaroori text/logo beech mein rakhein.</div>
           </div>

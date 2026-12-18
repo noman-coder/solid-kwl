@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 
 {% block title %}Settings{% endblock %}
 {% block page_title %}⚙️ Company Settings{% endblock %}
@@ -64,7 +65,7 @@
                     <label class="form-label fw-bold">Company Logo</label>
                     {% if company.logo %}
                     <div class="mb-2 d-flex align-items-center gap-3">
-                        <img src="{{ company.logo.url }}" alt="Current logo"
+                        <img src="{{ company.logo.url|cdn:300 }}" alt="Current logo"
                              style="height:64px;max-width:160px;object-fit:contain;background:#fff;border:1px solid #dee2e6;border-radius:8px;padding:4px;">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" name="remove_logo" id="removeLogo" value="1">

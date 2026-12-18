@@ -46,6 +46,7 @@ Usool:
 - Unapproved vendor sirf login + status (me) dekh sakta hai. Baqi sab API `@vendor_api([...])` se
   approved vendor ke liye hain (approval_required=True default).
 """
+from app.img_optimize import cdn_url
 import csv
 import io
 import json
@@ -205,7 +206,7 @@ def owned_order_or_404(profile, pk):
 
 def _media_url(f):
     try:
-        return f.url if f else None
+        return cdn_url(f.url, 800) if f else None
     except ValueError:
         return None
 

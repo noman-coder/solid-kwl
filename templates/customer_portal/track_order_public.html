@@ -1,4 +1,5 @@
 {% extends 'customer_portal/base_shop.html' %}
+{% load media_tags %}
 {% load static %}
 
 {% block title %}Track Your Order - {{ company_name }}{% endblock %}
@@ -455,7 +456,7 @@
                     {% endif %}
                     {% if track.proof_photo %}
                     <div>
-                        <img src="{{ track.proof_photo.url }}" 
+                        <img src="{{ track.proof_photo.url|cdn:900 }}" 
                              class="proof-photo" 
                              alt="Delivery Proof">
                     </div>

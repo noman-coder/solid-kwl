@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -546,12 +547,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: Image.network(
-        Api.absUrl(path),
+      child: CachedNetworkImage(
+        imageUrl: Api.absUrl(path),
         width: 48,
         height: 48,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) =>
+        errorWidget: (_, __, ___) =>
             Container(width: 48, height: 48, decoration: box, child: const Icon(Icons.broken_image_outlined, color: Colors.black38)),
       ),
     );

@@ -11,6 +11,7 @@ Order Tracking Views - Complete Professional System
 ✅ Public Tracking Page
 """
 
+from app.img_optimize import cdn_url
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -451,7 +452,7 @@ def order_tracking_timeline(request, order_id):
                 'color': t.color,
                 'rider_name': t.rider_name,
                 'rider_contact': t.rider_contact,
-                'photo_url': t.proof_photo.url if t.proof_photo else None,
+                'photo_url': cdn_url(t.proof_photo.url, 900) if t.proof_photo else None,
                 'whatsapp_sent': t.whatsapp_sent,
                 'timestamp': t.timestamp.strftime('%d %b %Y, %I:%M %p'),
             })

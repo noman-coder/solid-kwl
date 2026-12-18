@@ -1,4 +1,5 @@
 {% extends 'customer_portal/base_shop.html' %}
+{% load media_tags %}
 {% load static %}
 
 {% block title %}Favorite Stores - {{ company_name }}{% endblock %}
@@ -41,7 +42,7 @@
         {% for f in favorites %}
         {% with s=f.store %}
         <div class="fs-card" id="fs-{{ s.id }}">
-            <div class="fs-logo" {% if s.logo %}style="background-image:url('{{ s.logo.url }}')"{% endif %}>{% if not s.logo %}{{ s.business_name|slice:":1"|upper }}{% endif %}</div>
+            <div class="fs-logo" {% if s.logo %}style="background-image:url('{{ s.logo.url|cdn:200 }}')"{% endif %}>{% if not s.logo %}{{ s.business_name|slice:":1"|upper }}{% endif %}</div>
             <div class="fs-info">
                 <a class="fs-name" href="{% url 'store_detail' s.id %}">{{ s.business_name }}</a>
                 <div class="fs-sub">{% if s.store_category %}{{ s.store_category.icon }} {{ s.store_category.name }}{% endif %}{% if s.city %} &middot; {{ s.city }}{% endif %}</div>

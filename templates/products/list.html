@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 {% load static %}
 
 {% block title %}Products{% endblock %}
@@ -672,7 +673,7 @@
                     <!-- Product Image -->
                     <td class="text-center">
                         {% if product.image %}
-                            <img src="{{ product.image.url }}" 
+                            <img src="{{ product.image.url|cdn:400 }}" 
                                  alt="{{ product.name }}"
                                  class="product-thumb"
                                  loading="lazy"

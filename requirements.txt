@@ -17,7 +17,7 @@ num2words>=0.5
 requests>=2.31
 google-auth>=2.30          # Rider app push notification (Firebase Cloud Messaging)
 tzdata                 # time zones on Windows (TIME_ZONE = Asia/Karachi)
-django-cors-headers>=4.3
+
 # Serving the site (deploy/run_server.py) and static files with DEBUG=False
 waitress>=3.0
 whitenoise>=6.6

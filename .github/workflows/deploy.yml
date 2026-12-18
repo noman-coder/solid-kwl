@@ -83,7 +83,6 @@ jobs:
       SUPERUSER_PASSWORD: ${{ secrets.SUPERUSER_PASSWORD }}
       ALLOWED_HOSTS: ${{ secrets.ALLOWED_HOSTS }}
       CSRF_TRUSTED_ORIGINS: ${{ secrets.CSRF_TRUSTED_ORIGINS }}
-      CORS_WEB_ORIGINS: ${{ secrets.CORS_WEB_ORIGINS }}
       RCLONE_CONFIG_DATA: ${{ secrets.RCLONE_CONFIG_DATA }}
       FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
       PLAY_INTEGRITY_MODE: ${{ secrets.PLAY_INTEGRITY_MODE }}
@@ -133,7 +132,6 @@ jobs:
           rembg
           numpy
           google-auth
-          django-cors-headers
           REQEOF
 
       - name: Restore Python venv from cache

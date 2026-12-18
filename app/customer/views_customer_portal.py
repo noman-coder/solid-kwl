@@ -26,6 +26,7 @@ Customer Portal Views — COMPLETE PROFESSIONAL VERSION
     ✅ Store pickup option
     ✅ Time estimates
 """
+from app.img_optimize import cdn_url
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.http import JsonResponse
@@ -1233,7 +1234,7 @@ def buy_now(request, product_id):
                 'name': product.name,
                 'price': float(final_price),
                 'quantity': qty,
-                'image': product.image.url if product.image else None,
+                'image': cdn_url(product.image.url, 400) if product.image else None,
                 'vendor_id': product.vendor_id or 0,
             }
         }
@@ -1343,7 +1344,7 @@ def add_to_cart(request):
                 'name': product.name,
                 'price': float(final_price),
                 'quantity': quantity,
-                'image': product.image.url if product.image else None,
+                'image': cdn_url(product.image.url, 400) if product.image else None,
                 'vendor_id': new_store,
             }
         

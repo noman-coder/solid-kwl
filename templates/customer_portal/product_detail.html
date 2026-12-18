@@ -1,4 +1,5 @@
 {% extends 'customer_portal/base_shop.html' %}
+{% load media_tags %}
 {% load static %}
 
 {% block title %}{{ product.name }} - {{ company_name }}{% endblock %}
@@ -439,7 +440,7 @@
                     
                     {% if product.image %}
                         <div class="zoom-container" id="zoomContainer">
-                            <img src="{{ product.image.url }}" 
+                            <img src="{{ product.image.url|cdn:800 }}" 
                                  alt="{{ product.name }}" 
                                  class="zoom-image"
                                  id="zoomImage">
@@ -600,7 +601,7 @@
                 <div class="product-image">
                     <a href="{% url 'shop_product_detail' p.id %}">
                         {% if p.image %}
-                        <img src="{{ p.image.url }}" alt="{{ p.name }}">
+                        <img src="{{ p.image.url|cdn:400 }}" alt="{{ p.name }}">
                         {% else %}
                         <div class="product-placeholder"><i class="bi bi-box"></i></div>
                         {% endif %}
@@ -638,7 +639,7 @@
                 <div class="product-image">
                     <a href="{% url 'shop_product_detail' p.id %}">
                         {% if p.image %}
-                        <img src="{{ p.image.url }}" alt="{{ p.name }}">
+                        <img src="{{ p.image.url|cdn:400 }}" alt="{{ p.name }}">
                         {% else %}
                         <div class="product-placeholder"><i class="bi bi-box"></i></div>
                         {% endif %}
@@ -676,7 +677,7 @@
                 <div class="product-image">
                     <a href="{% url 'shop_product_detail' p.id %}">
                         {% if p.image %}
-                        <img src="{{ p.image.url }}" alt="{{ p.name }}">
+                        <img src="{{ p.image.url|cdn:400 }}" alt="{{ p.name }}">
                         {% else %}
                         <div class="product-placeholder"><i class="bi bi-box"></i></div>
                         {% endif %}

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -420,13 +421,13 @@ class _Thumb extends StatelessWidget {
     if (path == null) return fallback;
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
-      child: Image.network(
-        Api.absUrl(path!),
+      child: CachedNetworkImage(
+        imageUrl: Api.absUrl(path!),
         width: size,
         height: h,
         fit: BoxFit.cover,
-        cacheWidth: 360,
-        errorBuilder: (_, __, ___) => fallback,
+        memCacheWidth: 360,
+        errorWidget: (_, __, ___) => fallback,
       ),
     );
   }

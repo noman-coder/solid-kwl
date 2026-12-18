@@ -9,6 +9,7 @@ New tasks for customers:
 
 Old views are unchanged. Only a new table, ShopWishlist (migration 0055).
 """
+from app.img_optimize import cdn_url
 import logging
 
 from django.contrib import messages
@@ -68,7 +69,7 @@ def reorder_order(request, order_id):
             'name': product.name,
             'price': float(get_product_final_price(product)),
             'quantity': qty,
-            'image': product.image.url if product.image else None,
+            'image': cdn_url(product.image.url, 400) if product.image else None,
             'vendor_id': product.vendor_id or 0,
         }
         added += 1
