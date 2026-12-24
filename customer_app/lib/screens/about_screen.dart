@@ -7,6 +7,7 @@ import '../utils.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/content_width.dart';
 import 'splash_screen.dart' show kDevName, kDevEmail, kDevBrand, kSplashTagline;
+import 'team_screen.dart';
 
 /// About & Developer: app info, who built it, and a short note for people who want their own app.
 class AboutScreen extends StatelessWidget {
@@ -65,6 +66,13 @@ class AboutScreen extends StatelessWidget {
                     _featuresCard(),
                     const SizedBox(height: 14),
                     _appInfoCard(),
+                    const SizedBox(height: 10),
+                    FilledButton.tonalIcon(
+                      onPressed: () => Navigator.of(context)
+                          .push<void>(MaterialPageRoute<void>(builder: (_) => const TeamScreen())),
+                      icon: const Icon(Icons.groups_rounded, size: 20),
+                      label: const Text('Our Team'),
+                    ),
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
                       onPressed: () => UpdateChecker.manual(context),

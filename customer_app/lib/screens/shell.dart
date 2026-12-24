@@ -12,6 +12,7 @@ import '../utils.dart' show kAppName;
 import '../widgets/app_logo.dart';
 import '../widgets/in_app_banner.dart';
 import '../widgets/offline_banner.dart';
+import '../widgets/whatsapp_button.dart';
 import 'account_tab.dart';
 import 'cart_tab.dart';
 import 'home_tab.dart';
@@ -239,6 +240,8 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
             ),
           ],
         ),
+        // Hidden on the Cart tab so it never covers the checkout button
+        floatingActionButton: tab == 2 ? null : const WhatsappButton(),
         bottomNavigationBar: NavigationBar(
           selectedIndex: tab,
           onDestinationSelected: (i) {
