@@ -483,7 +483,7 @@ class _LocationHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = area.isNotEmpty ? area : (chosen ? 'All areas' : 'Choose area');
+    final label = Api.lat != null ? 'Near you' : 'All stores';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
       child: Column(

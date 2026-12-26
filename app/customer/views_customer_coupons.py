@@ -38,7 +38,7 @@ from . import coupons as coupon_engine
 from . import offers as vendor_offers
 from .views_customer_api import customer_api, customer_api_optional
 from .views_customer_checkout import _compute
-from .views_customer_home import _f, _iso, _serves, _with_stock, resolve_area
+from .views_customer_home import _customer_location, _f, _iso, _serves, _with_stock, resolve_area
 from .views_customer_products import _card, _live_catalog
 from .views_customer_stores import _int_param, _page_number
 
@@ -223,7 +223,7 @@ def api_coupons(request, profile):
 
 # ---------------------------------------------------------------- GET offers/
 
-def _offer_rows(area):
+def _offer_rows(area, loc=None):
     """[(product, store_profile, offer)] - each product's largest live offer, from approved stores in that area."""
     rows = (vendor_offers.live_offers_qs()
             .select_related('product', 'product__vendor__portal_profile')
@@ -232,7 +232,7 @@ def _offer_rows(area):
     for o in rows:
         p = o.product
         vp = getattr(p.vendor, 'portal_profile', None) if p.vendor_id else None
-        if p.pk in seen or not vp or not _serves(vp, area):
+        if p.pk in seen or not vp or not _serves(vp, area, loc):
             continue
         seen.add(p.pk)
         out.append((p, vp, o))
@@ -247,7 +247,7 @@ def api_offers(request, profile):
     page = _page_number(request)
     now = timezone.now()
 
-    rows = _offer_rows(area)
+    rows = _offer_rows(area, _customer_location(request, profile))
     facets = {}
     for _p, vp, _o in rows:
         f = facets.setdefault(vp.pk, {'id': vp.pk, 'name': vp.business_name, 'count': 0})

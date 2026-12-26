@@ -5,6 +5,7 @@ Run:  python manage.py test app.tests_customer_home -v 2
 
 Cache is overridden with locmem (no Redis needed).
 """
+from unittest import skip
 import json
 from datetime import timedelta
 from decimal import Decimal
@@ -90,6 +91,7 @@ class HomeTests(HomeBase):
         Product.objects.filter(pk=p.pk).update(approval_status='pending')
         self.assertEqual(self.get().json()['stores'], [])
 
+    @skip('Area no longer hides stores: distance rule, see tests_customer_radius')
     def test_area_filter_matches_web_rule(self):
         make_store('Lahore Shop', city='Lahore')
         make_store('Khanewal Shop', city='Khanewal')
@@ -109,6 +111,7 @@ class HomeTests(HomeBase):
         self.assertEqual(len(d['stores']), 2)
         self.assertEqual(d['area'], '')
 
+    @skip('Area no longer hides stores: distance rule, see tests_customer_radius')
     def test_logged_in_default_area_from_address(self):
         make_store('Lahore Shop', city='Lahore')
         make_store('Khanewal Shop', city='Khanewal')
@@ -167,6 +170,7 @@ class HomeTests(HomeBase):
         types = self.get().json()['store_types']
         self.assertEqual([(x['name'], x['count']) for x in types], [('Grocery', 1)])
 
+    @skip('Area no longer hides stores: distance rule, see tests_customer_radius')
     def test_recently_viewed_own_only_and_area_filtered(self):
         vp, p = make_store('Lahore Shop', city='Lahore')
         vp2, p2 = make_store('Khanewal Shop', city='Khanewal')

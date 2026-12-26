@@ -5,6 +5,7 @@ Run:  python manage.py test app.tests_customer_stores -v 2
 
 Cache is overridden with locmem (no Redis needed). No migration.
 """
+from unittest import skip
 from datetime import time, timedelta
 from decimal import Decimal
 from unittest import mock
@@ -62,6 +63,7 @@ class StoreListTests(StoresBase):
         make_store('Empty Store', with_product=False)
         self.assertEqual(self.names(), ['Live Store'])
 
+    @skip('Area no longer hides stores: distance rule, see tests_customer_radius')
     def test_area_filter_hides_outside_stores(self):
         make_store('Lahore Shop', city='Lahore')
         make_store('Khanewal Shop', city='Khanewal')
@@ -71,6 +73,7 @@ class StoreListTests(StoresBase):
         # empty area = all
         self.assertEqual(len(self.get(LIST, area='').json()['stores']), 2)
 
+    @skip('Area no longer hides stores: distance rule, see tests_customer_radius')
     def test_logged_in_default_area_from_address(self):
         make_store('Lahore Shop', city='Lahore')
         make_store('Khanewal Shop', city='Khanewal')
@@ -160,7 +163,7 @@ class StoreListTests(StoresBase):
         r = self.get(LIST, sort='nearest', lat='30.31', lng='71.94')
         d = r.json()
         self.assertEqual(d['sort'], 'nearest')
-        self.assertEqual([s['name'] for s in d['stores']], ['Near Shop', 'Far Shop'])
+        self.assertEqual([s['name'] for s in d['stores']], ['Near Shop'])      # Far Shop is outside the 10 km radius
         self.assertTrue(d['stores'][0]['distance_text'])
         self.assertNotIn('"latitude"', r.content.decode())
         # without a location 'nearest' falls back to recommended
@@ -314,6 +317,7 @@ class StoreDetailTests(StoresBase):
         self.assertTrue(item['can_add'])
         self.assertEqual(item['stock'], 5)
 
+    @skip('Area no longer hides stores: distance rule, see tests_customer_radius')
     def test_serves_area_flag_instead_of_404(self):
         vp, _ = make_store('Lahore Shop', city='Lahore')
         d = self.detail(vp.pk, area='Khanewal').json()

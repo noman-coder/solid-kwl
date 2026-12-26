@@ -7,6 +7,7 @@ Customer side: Stores list aur ek Store ki apni page (Talabat jaisi).
 Sirf approved vendors (VendorProfile.is_approved) ke stores nazar aate hain, aur sirf
 wahi products jo shop par live hain (approval_status='approved', is_active=True).
 """
+from django.conf import settings
 from decimal import Decimal
 
 from django.core.paginator import Paginator
@@ -279,3 +280,19 @@ def store_detail(request, pk):
         'cart_count': get_cart_count_value(request),
         'company_name': _company_name(),
     })
+
+
+def store_radius_km():
+    """Stores within this distance of the customer are shown. Change with settings.STORE_RADIUS_KM."""
+    return float(getattr(settings, 'STORE_RADIUS_KM', 10))
+
+
+def store_reaches(store, area, loc):
+    """One rule for lists, search and cart. `area` is kept for the callers but no longer hides stores.
+
+    Customer has no location -> every store. Store has no saved location -> every customer.
+    Both known -> only within store_radius_km().
+    """
+    if not loc or not store.has_location:
+        return True
+    return haversine_km(loc[0], loc[1], store.latitude, store.longitude) <= store_radius_km()

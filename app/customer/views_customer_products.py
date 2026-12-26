@@ -44,7 +44,7 @@ from .views_customer_home import (STATUS_TEXT, _closed_message, _customer_locati
 from .views_customer_portal import _alias_product_ids, find_typo_correction, get_product_final_price
 from .views_customer_stores import _int_param, _page_number
 from .views_reviews import store_rating_map
-from .views_stores import CURRENCY, store_serves_area
+from .views_stores import CURRENCY, store_reaches
 
 logger = logging.getLogger(__name__)
 
@@ -91,12 +91,11 @@ def _live_catalog():
                                   vendor__in=store_vendors)
 
 
-def _serving_vendor_ids(area):
+def _serving_vendor_ids(area, loc=None):
     """Vendor ids of stores that deliver to `area` (None if area is empty = no limit)."""
-    if not area:
+    if not area and not loc:
         return None
-    return [st.vendor_id for st in _live_stores_qs().only('vendor_id', 'city', 'delivery_areas')
-            if store_serves_area(st.city, area, st.delivery_areas)]
+    return [st.vendor_id for st in _live_stores_qs() if store_reaches(st, area, loc)]
 
 
 def _search_q(text):
@@ -147,10 +146,10 @@ def _log_app_view(request, profile, product):
         logger.warning('customer products: view log error', exc_info=True)
 
 
-def _filtered(request, area, text, category_id, master_id, store_id, in_stock):
+def _filtered(request, area, text, category_id, master_id, store_id, in_stock, loc=None):
     """Queryset of products with all filters applied (before sort / page)."""
     qs = _live_catalog()
-    vendors = _serving_vendor_ids(area)
+    vendors = _serving_vendor_ids(area, loc)
     if vendors is not None:
         qs = qs.filter(vendor_id__in=vendors)
     if store_id:
@@ -238,7 +237,8 @@ def api_products(request, profile):
     if sort not in SORTS or (sort == 'relevance' and not text):
         sort = 'relevance' if text else 'newest'
 
-    qs = _filtered(request, area, text, category_id, master_id, store_id, in_stock)
+    loc = _customer_location(request, profile)
+    qs = _filtered(request, area, text, category_id, master_id, store_id, in_stock, loc)
 
     # Misspelling: if nothing is found, use the same web find_typo_correction
     searched = text
@@ -250,7 +250,7 @@ def api_products(request, profile):
             logger.warning('customer products: typo correction error', exc_info=True)
             corrected, original = text, None
         if original and corrected and corrected.lower() != text.lower():
-            fixed = _filtered(request, area, corrected, category_id, master_id, store_id, in_stock)
+            fixed = _filtered(request, area, corrected, category_id, master_id, store_id, in_stock, loc)
             if fixed.exists():
                 qs, searched, did_you_mean = fixed, corrected, corrected
 
@@ -301,7 +301,7 @@ def api_products(request, profile):
         _log_search(request, profile, text, total, did_you_mean)
 
     base = _live_catalog()
-    vendors = _serving_vendor_ids(area)
+    vendors = _serving_vendor_ids(area, loc)
     if vendors is not None:
         base = base.filter(vendor_id__in=vendors)
     categories = list(Category.objects.filter(products__in=base).distinct().order_by('name').values('id', 'name')[:80])
@@ -398,7 +398,8 @@ def api_product_detail(request, profile, pk):
         return _err('Product not found.', 404, code='not_found')
 
     area, _src = resolve_area(request, profile)
-    vendors = _serving_vendor_ids(area)
+    loc = _customer_location(request, profile)
+    vendors = _serving_vendor_ids(area, loc)
     vendor_offers.overlay([product])
     if profile is not None:
         _track_view(profile, product)
@@ -406,7 +407,7 @@ def api_product_detail(request, profile, pk):
 
     j = _card(product)
     stock = int(getattr(product, 'total_stock', 0) or 0)
-    serves = store_serves_area(vp.city, area, vp.delivery_areas)
+    serves = store_reaches(vp, area, loc)
     offer_pct = getattr(product, 'offer_percent', None)
     offer_ends = None
     if offer_pct:
@@ -426,7 +427,7 @@ def api_product_detail(request, profile, pk):
         'description': (product.description or '').strip(),
         'images': _gallery(product),
         'serves_area': serves,
-        'area_message': '' if serves else f'{vp.business_name} does not deliver to {area}.',
+        'area_message': '' if serves else f'{vp.business_name} does not deliver to your location.',
         'can_add': bool(j['store_open'] and stock > 0 and serves),
         'max_qty': stock if stock > 0 else 0,
         'low_stock': low,
@@ -454,7 +455,8 @@ def api_suggest(request, profile):
         return JsonResponse(out)
 
     area, _src = resolve_area(request, profile)
-    vendors = _serving_vendor_ids(area)
+    loc = _customer_location(request, profile)
+    vendors = _serving_vendor_ids(area, loc)
     base = _live_catalog()
     if vendors is not None:
         base = base.filter(vendor_id__in=vendors)
@@ -463,8 +465,8 @@ def api_suggest(request, profile):
         prods = list(_relevance(base.filter(Q(name__icontains=term) | Q(id__in=_alias_product_ids(term))), term)
                      .select_related('unit', 'vendor__portal_profile')[:SUGGEST_PRODUCTS])
         stores = list(_live_stores_qs().filter(business_name__icontains=term).order_by('business_name')[:SUGGEST_STORES * 3])
-        if area:
-            stores = [s for s in stores if store_serves_area(s.city, area, s.delivery_areas)]
+        if area or loc:
+            stores = [s for s in stores if store_reaches(s, area, loc)]
         stores = stores[:SUGGEST_STORES]
         cats = list(Category.objects.filter(name__icontains=term, products__in=base).distinct()
                     .order_by('name').values('id', 'name')[:SUGGEST_CATEGORIES])

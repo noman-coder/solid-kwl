@@ -49,10 +49,10 @@ from ..models import CustomerCart
 from . import offers as vendor_offers
 from . import store_orders
 from .views_customer_api import _data, _err, customer_api, customer_api_optional
-from .views_customer_home import _clean_area, _f, _product_json, _with_stock, resolve_area
+from .views_customer_home import _clean_area, _customer_location, _f, _product_json, _with_stock, resolve_area
 from .views_customer_portal import calculate_cart_data, get_product_final_price
 from .views_customer_products import _live_catalog
-from .views_stores import CURRENCY, store_serves_area
+from .views_stores import CURRENCY, store_reaches
 
 logger = logging.getLogger(__name__)
 
@@ -380,8 +380,9 @@ def api_cart_add(request, profile):
     if not vp.is_open_now:
         return _err(f'{vp.business_name} is currently closed. Please order later.', 409, code='store_closed')
     area = _area_for(request, profile, body)
-    if area and not store_serves_area(vp.city, area, vp.delivery_areas):
-        return _err(f'{vp.business_name} does not deliver to {area}.', 409, code='not_served')
+    loc = _customer_location(request, profile)
+    if not store_reaches(vp, area, loc):
+        return _err(f'{vp.business_name} does not deliver to your location.', 409, code='not_served')
     stock = _stock_of(product)
     if stock <= 0:
         return _err('This product is not available right now (out of stock).', 409, code='out_of_stock')

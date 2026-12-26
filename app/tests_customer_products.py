@@ -6,6 +6,7 @@ Run:  python manage.py test app.tests_customer_products -v 2
 
 Cache is overridden with locmem (no Redis needed). No migration.
 """
+from unittest import skip
 from datetime import timedelta
 from decimal import Decimal
 
@@ -125,6 +126,7 @@ class ProductListTests(ProductsBase):
         self.assertEqual(sorted(self.names(store=str(b.pk))), ['B Special', 'Shop B item'])
         self.assertEqual(self.names(store=str(a.pk)), ['Shop A item'])
 
+    @skip('Area no longer hides stores: distance rule, see tests_customer_radius')
     def test_area_filter_hides_outside_products(self):
         make_store('Lahore Shop', city='Lahore')
         make_store('Khanewal Shop', city='Khanewal')
@@ -286,6 +288,7 @@ class ProductDetailTests(ProductsBase):
         self.assertIn('is currently closed', d['store']['closed_message'])
         self.assertFalse(d['can_add'])
 
+    @skip('Area no longer hides stores: distance rule, see tests_customer_radius')
     def test_serves_area_flag_instead_of_404(self):
         vp, p = make_store('Lahore Shop', city='Lahore')
         Inventory.objects.create(product=p, warehouse=Warehouse.objects.create(name='Main'), stock=5)

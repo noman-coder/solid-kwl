@@ -44,7 +44,7 @@ from .views_customer_api import _data, _err, _media_url, customer_api_optional
 from .views_customer_portal import (_home_tiles, extract_city_from_address, get_delivery_settings,
                                     get_product_final_price)
 from .views_reviews import store_rating_map
-from .views_stores import STATUS_ORDER, store_serves_area
+from .views_stores import STATUS_ORDER, store_reaches, store_serves_area
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +120,22 @@ def _customer_location(request, profile):
         except Exception:
             pass
     return None
+
+
+def _remember_location(request, profile):
+    """Keep the logged-in customer's saved location in step with the app, so that cart requests
+    (which carry no coordinates) use the same location as the store list."""
+    coords = _query_coords(request)
+    if profile is None or not coords:
+        return
+    try:
+        old = (profile.latitude, profile.longitude)
+        if None in old or (round(float(old[0]), 4), round(float(old[1]), 4)) != (round(coords[0], 4), round(coords[1], 4)):
+            profile.latitude, profile.longitude = coords
+            profile.location_updated_at = timezone.now()
+            profile.save(update_fields=['latitude', 'longitude', 'location_updated_at'])
+    except Exception:
+        logger.warning('customer api: could not save location', exc_info=True)
 
 
 def resolve_area(request, profile):
@@ -280,8 +296,8 @@ def _stores_section(profile, area, loc):
         st.rating_count = r['count'] if r else 0
     attach_distances(stores, loc)
     outside = 0
-    if area:
-        inside = [s for s in stores if store_serves_area(s.city, area, s.delivery_areas)]
+    if area or loc:
+        inside = [s for s in stores if store_reaches(s, area, loc)]
         outside = len(stores) - len(inside)
         stores = inside
     far = float('inf')
@@ -291,11 +307,11 @@ def _stores_section(profile, area, loc):
     return [_store_json(s) for s in stores[:HOME_STORES_LIMIT]], outside
 
 
-def _serves(vp, area):
-    return bool(vp and vp.is_approved and store_serves_area(vp.city, area, vp.delivery_areas))
+def _serves(vp, area, loc=None):
+    return bool(vp and vp.is_approved and store_reaches(vp, area, loc))
 
 
-def _offers_section(area):
+def _offers_section(area, loc=None):
     """Running offers (offers.live_offers_qs): only products of approved stores (open or closed) in that area."""
     rows = (vendor_offers.live_offers_qs()
             .select_related('product', 'product__unit', 'product__vendor__portal_profile')
@@ -304,7 +320,7 @@ def _offers_section(area):
     for o in rows:
         p = o.product
         vp = getattr(p.vendor, 'portal_profile', None) if p.vendor_id else None
-        if p.pk in seen or not vp or not _serves(vp, area):
+        if p.pk in seen or not vp or not _serves(vp, area, loc):
             continue
         seen.add(p.pk)
         prods.append((p, vp))
@@ -325,7 +341,7 @@ def _offers_section(area):
     return out
 
 
-def _recent_section(profile, area):
+def _recent_section(profile, area, loc=None):
     """Recently viewed products of a logged-in customer (empty for guests: the server keeps no record)."""
     if profile is None:
         return []
@@ -343,7 +359,7 @@ def _recent_section(profile, area):
         if not p:
             continue
         vp = getattr(p.vendor, 'portal_profile', None)
-        if not vp or not _serves(vp, area):
+        if not vp or not _serves(vp, area, loc):
             continue
         items.append((p, vp))
         if len(items) >= HOME_RECENT_LIMIT:
@@ -383,6 +399,7 @@ def api_home(request, profile):
     """All Home tab data in one response (if one section fails the rest still work; Home never returns an empty error)."""
     area, source = resolve_area(request, profile)
     loc = _customer_location(request, profile)
+    _remember_location(request, profile)
     try:
         master_id = int(request.GET.get('master', ''))
     except (TypeError, ValueError):
@@ -402,8 +419,8 @@ def api_home(request, profile):
         'selected_master_name': master_name,
         'stores': stores,
         'stores_outside_count': outside,
-        'offers': _section('offers', lambda: _offers_section(area), []),
-        'recently_viewed': _section('recent', lambda: _recent_section(profile, area), []),
+        'offers': _section('offers', lambda: _offers_section(area, loc), []),
+        'recently_viewed': _section('recent', lambda: _recent_section(profile, area, loc), []),
         'coupons': _section('coupons', lambda: _coupons_section(profile), []),
         'delivery': _section('delivery', _delivery_section, {}),
         'logged_in': profile is not None,

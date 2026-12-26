@@ -379,8 +379,7 @@ class _StoresTabState extends State<StoresTab> {
   Widget _header(BuildContext context) {
     final state = AppScope.of(context);
     final meta = _meta;
-    final area = meta?.area.isNotEmpty == true ? meta!.area : state.area;
-    final areaLabel = area.isNotEmpty ? area : (state.areaChosen ? 'All areas' : 'Choose area');
+    final areaLabel = Api.lat != null ? 'Near you' : 'All stores';
     final scale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3).toDouble();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

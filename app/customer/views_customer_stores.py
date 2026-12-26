@@ -35,7 +35,7 @@ from .views_customer_api import _err, customer_api_optional
 from .views_customer_home import (STATUS_TEXT, _customer_location, _delivery_section, _f, _iso, _live_stores_qs,
                                   _product_json, _store_json, _with_stock, resolve_area)
 from .views_reviews import store_rating_map, store_reviews
-from .views_stores import CURRENCY, SORTS, STATUS_ORDER, _live_products, store_serves_area
+from .views_stores import CURRENCY, SORTS, STATUS_ORDER, _live_products, store_reaches
 
 logger = logging.getLogger(__name__)
 
@@ -183,8 +183,8 @@ def api_stores(request, profile):
     attach_distances(stores, loc)
 
     outside = 0
-    if area:
-        inside = [s for s in stores if store_serves_area(s.city, area, s.delivery_areas)]
+    if area or loc:
+        inside = [s for s in stores if store_reaches(s, area, loc)]
         outside = len(stores) - len(inside)
         stores = inside
 
@@ -244,7 +244,7 @@ def _detail_json(st, loc, area, profile, ratings_summary):
     st.rating_count = ratings_summary['count']
     attach_distances([st], loc)
     j = _store_json(st)
-    serves = store_serves_area(st.city, area, st.delivery_areas)
+    serves = store_reaches(st, area, loc)
     customer = profile.customer if profile is not None else None
     coupons = []
     try:

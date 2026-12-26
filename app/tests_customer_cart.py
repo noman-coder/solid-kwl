@@ -5,6 +5,7 @@ Run:  python manage.py test app.tests_customer_cart -v 2
 
 Cache is overridden with locmem (no Redis needed). Needs migration 0066 (CustomerCart).
 """
+from unittest import skip
 from datetime import timedelta
 from decimal import Decimal
 
@@ -157,6 +158,7 @@ class CartAddTests(CartBase):
             self.assertFalse(r.json()['ok'])
         self.assertEqual(self.cart()['count'], 0)
 
+    @skip('Area no longer blocks the cart: distance rule, see tests_customer_radius')
     def test_area_not_served_blocked(self):
         vp, _ = make_store('Local', city='Lahore', areas='Gulberg')
         p = self.item(vp, 'X')
