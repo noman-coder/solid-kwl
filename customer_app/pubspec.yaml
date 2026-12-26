@@ -1,7 +1,7 @@
 name: kconn_customer
 description: Khanewal Connect Customer app (grahak ke liye)
 publish_to: 'none'
-version: 1.0.9+26
+version: 1.0.10+27
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -17,6 +17,9 @@ dependencies:
   cached_network_image: ^3.4.1
   # Phase C5: store ka link share karna
   share_plus: ^10.1.4
+  # Play update and rating boxes
+  in_app_update: ^4.2.3
+  in_app_review: ^2.0.9
   # Phase C10: live tracking map (OpenStreetMap, free)
   flutter_map: ^7.0.2
   latlong2: ^0.9.1

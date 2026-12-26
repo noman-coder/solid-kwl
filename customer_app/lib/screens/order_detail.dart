@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../services/review_prompt.dart';
+
 import '../models/checkout.dart';
 import '../models/orders.dart';
 import '../services/api.dart';
@@ -87,6 +89,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _loading = false;
         _error = null;
       });
+      if (d.stage == OrderStage.delivered) unawaited(ReviewPrompt.afterDelivery());
     } on ApiException catch (e) {
       if (!mounted || seq != _seq) return;
       if (e.authExpired) {

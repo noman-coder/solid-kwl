@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:in_app_update/in_app_update.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme.dart';
@@ -86,6 +87,9 @@ class UpdateChecker {
     if (!force && _last != null && now.difference(_last!) < _gap) return;
     _last = now;
     final info = await fetch();
+    if (!context.mounted) return;
+    // Google Play's own update window comes first; the server window below is the fallback.
+    if (await _playUpdate(context, must: info?.mustUpdate ?? false, ignoreSnooze: force)) return;
     if (info == null || !info.hasUpdate) return;
     if (!info.mustUpdate && !force && await _isSnoozed(info.latestCode)) return;
     if (!context.mounted) return;
@@ -100,6 +104,8 @@ class UpdateChecker {
       ..showSnackBar(const SnackBar(content: Text('Checking for updates...'), duration: Duration(seconds: 3)));
     final info = await fetch();
     messenger.hideCurrentSnackBar();
+    if (!context.mounted) return;
+    if (await _playUpdate(context, must: info?.mustUpdate ?? false, ignoreSnooze: true)) return;
     if (info == null) {
       messenger.showSnackBar(
           const SnackBar(content: Text('Couldn\'t check for updates. Please check your internet and try again.')));
@@ -108,6 +114,48 @@ class UpdateChecker {
     } else if (context.mounted) {
       await _show(context, info);
     }
+  }
+
+  /// Play in-app update. Returns false if Play has nothing (or the app was not installed from Play).
+  static Future<bool> _playUpdate(BuildContext context, {required bool must, bool ignoreSnooze = false}) async {
+    if (_showing) return true;
+    _showing = true;
+    try {
+      final p = await InAppUpdate.checkForUpdate();
+      if (p.installStatus == InstallStatus.downloaded) {
+        if (context.mounted) _offerRestart(context);
+        return true;
+      }
+      if (p.updateAvailability != UpdateAvailability.updateAvailable) return false;
+      if (must) {
+        if (!p.immediateUpdateAllowed) return false;
+        return await InAppUpdate.performImmediateUpdate() == AppUpdateResult.success;
+      }
+      if (!p.flexibleUpdateAllowed) return false;
+      final code = p.availableVersionCode ?? 0;
+      if (!ignoreSnooze && await _isSnoozed(code)) return true;
+      final result = await InAppUpdate.startFlexibleUpdate(); // downloads while the app is used
+      if (result == AppUpdateResult.success) {
+        if (context.mounted) _offerRestart(context);
+      } else {
+        await _setSnooze(code);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _showing = false;
+    }
+  }
+
+  static void _offerRestart(BuildContext context) {
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: const Text('Update downloaded.'),
+        duration: const Duration(minutes: 5),
+        action: SnackBarAction(label: 'Restart', onPressed: () => InAppUpdate.completeFlexibleUpdate()),
+      ));
   }
 
   static Future<void> _show(BuildContext context, UpdateInfo info) async {
