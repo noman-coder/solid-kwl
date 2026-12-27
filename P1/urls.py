@@ -11,6 +11,7 @@ from app import pwa_views, cdn_proxy
 
 # Custom Handlers
 handler404 = 'app.views.custom_page_not_found'
+from app.upload_safety import safe_media
 handler500 = 'app.views.custom_server_error'
 
 
@@ -58,6 +59,6 @@ urlpatterns = [
 
 # Force-serve media and static files in CI/CD Runner & Cloudflare Tunnel
 urlpatterns += [
-    re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
+    re_path(r'^media/(?P<path>.*)$', safe_media, {'document_root': settings.MEDIA_ROOT}),
     re_path(r'^static/(?P<path>.*)$', serve, {'document_root': settings.STATIC_ROOT}),
 ]

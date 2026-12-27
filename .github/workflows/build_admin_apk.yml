@@ -1,0 +1,46 @@
+name: Build Admin APK
+on:
+  workflow_dispatch:
+env:
+  APP_ID: com.khanewal.admin.app
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - run: flutter create --platforms=android --org com.khanewal --project-name kconn_admin .
+      - run: python3 ../vendor_app/tool/patch_gradle.py android/app "$APP_ID"
+      - name: Firebase + permissions
+        env:
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON_ADMIN }}
+        run: |
+          test -n "$GS" || { echo "::error::GOOGLE_SERVICES_JSON_ADMIN secret nahi mila"; exit 1; }
+          printf '%s' "$GS" > android/app/google-services.json
+          python3 ../vendor_app/tool/patch_push.py android "$APP_ID"
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application|; s|android:label="[^"]*"|android:label="KC Admin"|' $M
+          rm -rf test
+      - name: Release signing
+        env:
+          KS: ${{ secrets.ADMIN_KEYSTORE_BASE64 }}
+          KSP: ${{ secrets.ADMIN_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.ADMIN_KEY_ALIAS }}
+          KP: ${{ secrets.ADMIN_KEY_PASSWORD }}
+        run: |
+          for v in KS KSP KA KP; do test -n "${!v}" || { echo "::error::ADMIN keystore secret missing ($v)"; exit 1; }; done
+          python3 ../vendor_app/tool/patch_signing.py android/app
+          printf '%s' "$KS" | base64 -d > android/app/release.jks
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KSP" "$KA" "$KP" > android/key.properties
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: admin-apk
+          path: admin_app/build/app/outputs/flutter-apk/app-release.apk

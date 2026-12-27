@@ -1453,3 +1453,11 @@ urlpatterns = [
      path('reports/ledger/payable-aging/', views_frontend.gl_payable_aging, name='gl_payable_aging'),
 
 ]
+
+
+# Admin push app API
+from .customer import views_admin_push
+urlpatterns += [
+    path('api/admin/login/', views_admin_push.login),
+    path('api/admin/push-token/', views_admin_push.push_token),
+]

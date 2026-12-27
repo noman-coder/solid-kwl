@@ -2562,6 +2562,10 @@ def chat_send_message(request):
             
             if request.FILES.get('attachment'):
                 attachment = request.FILES['attachment']
+                from app.upload_safety import check_chat_attachment
+                problem = check_chat_attachment(attachment)
+                if problem:
+                    return JsonResponse({'success': False, 'message': problem})
                 if attachment.size > 5 * 1024 * 1024:
                     return JsonResponse({
                         'success': False, 

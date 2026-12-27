@@ -52,6 +52,7 @@ _MODULES = [
     "trade.rider_push",
     "trade.vendor_push",
     "trade.customer_push",
+    "trade.admin_push",
     "trade.customer_notification",
     "trade.customer_cart",
     "trade.customer_order_key",

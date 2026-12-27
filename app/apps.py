@@ -13,5 +13,6 @@ class AppConfig(AppConfig):
         import app.rider_push_signals    # rider ko push notification (order ready / assign)
         import app.vendor_push_signals   # vendor ko push notification (stock kam / khatam)
         import app.customer_push_signals # customer ko push notification (order accept / reject / ready / rider / delivered)
+        import app.admin_push_signals
         import app.category_signals      # nayi Category -> master category khud (Gemini / keywords)
         import app.image_compress_signals  # nayi upload par logo / cover / banner / profile / proof photo compress (Cloudinary bachat)
