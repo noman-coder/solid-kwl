@@ -27,7 +27,8 @@ Future<void> main() async {
       m.hashCode,
       m.notification?.title,
       m.notification?.body,
-      NotificationDetails(android: AndroidNotificationDetails(channel.id, channel.name, importance: Importance.max, priority: Priority.high))));
+      NotificationDetails(android: AndroidNotificationDetails(channel.id, channel.name, importance: Importance.max,
+          priority: Priority.high, styleInformation: BigTextStyleInformation(m.notification?.body ?? '')))));
   runApp(MaterialApp(title: 'KC Admin', theme: ThemeData(colorSchemeSeed: const Color(0xFF0F766E)), home: const Home()));
 }
 
@@ -40,13 +41,32 @@ class Home extends StatefulWidget {
 class _Home extends State<Home> {
   final f = List.generate(3, (_) => TextEditingController());
   String auth = '', status = '';
+  List rows = [];
+
+  Future<void> load() async {
+    if (auth.isEmpty) return;
+    try {
+      final r = await http.get(Uri.parse('$base/api/admin/history/'),
+          headers: {'Authorization': 'Bearer $auth'}).timeout(const Duration(seconds: 30));
+      if (r.statusCode == 401) {
+        auth = '';
+        rows = [];
+        return show('Dobara login karein');
+      }
+      if (r.statusCode != 200) return show('History nahi aayi (${r.statusCode})');
+      rows = jsonDecode(utf8.decode(r.bodyBytes))['rows'];
+      if (mounted) setState(() {});
+    } catch (e) {
+      show('History ke liye internet check karein');
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     SharedPreferences.getInstance().then((p) {
       auth = p.getString('t') ?? '';
-      if (auth.isNotEmpty) register();
+      if (auth.isNotEmpty) register().then((_) => load());
       setState(() {});
     });
     FirebaseMessaging.instance.onTokenRefresh.listen((_) {
@@ -82,6 +102,7 @@ class _Home extends State<Home> {
       auth = jsonDecode(r.body)['token'];
       (await SharedPreferences.getInstance()).setString('t', auth);
       await register();
+      await load();
     } catch (e) {
       show('$e');
     }
@@ -93,6 +114,7 @@ class _Home extends State<Home> {
       if (r.statusCode != 200 && r.statusCode != 401) return show('Logout nahi hua, dobara try karein');
       (await SharedPreferences.getInstance()).remove('t');
       auth = '';
+      rows = [];
       show('Logout ho gaya');
     } catch (e) {
       show('Logout ke liye internet chahiye');
@@ -102,7 +124,7 @@ class _Home extends State<Home> {
   @override
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(title: const Text('KC Admin Alerts')),
-      body: ListView(padding: const EdgeInsets.all(20), children: [
+      body: RefreshIndicator(onRefresh: load, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(20), children: [
         if (auth.isEmpty) ...[
           for (var i = 0; i < 3; i++)
             TextField(controller: f[i], obscureText: i > 0, decoration: InputDecoration(labelText: ['Username', 'Password', 'Admin app key'][i])),
@@ -114,5 +136,14 @@ class _Home extends State<Home> {
         ],
         const SizedBox(height: 16),
         Text(status),
-      ]));
+        if (auth.isNotEmpty) const ListTile(title: Text('History (refresh ke liye neeche kheenchein)')),
+        for (final n in rows)
+          Card(
+              child: ExpansionTile(
+                  title: Text(n['title']),
+                  subtitle: Text(n['time']),
+                  childrenPadding: const EdgeInsets.all(12),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  children: [SelectableText(n['body'])])),
+      ])));
 }

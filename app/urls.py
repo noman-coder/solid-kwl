@@ -1460,4 +1460,5 @@ from .customer import views_admin_push
 urlpatterns += [
     path('api/admin/login/', views_admin_push.login),
     path('api/admin/push-token/', views_admin_push.push_token),
+    path('api/admin/history/', views_admin_push.history),
 ]

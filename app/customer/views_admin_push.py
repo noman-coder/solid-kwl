@@ -7,10 +7,11 @@ from django.contrib.auth.models import User
 from django.core import signing
 from django.core.cache import cache
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
-from ..models import AdminPushToken
+from ..models import AdminNotification, AdminPushToken
 from .views_customer_auth import get_client_ip
 
 SALT = 'admin-push-v1'
@@ -37,15 +38,33 @@ def login(request):
     return JsonResponse({'token': signing.dumps([u.pk, u.password[-12:]], salt=SALT)})
 
 
-@csrf_exempt
-@require_POST
-def push_token(request):
+def _user(request):
     try:
         pk, pv = signing.loads(request.headers.get('Authorization', '')[7:], salt=SALT, max_age=365 * 86400)
         user = User.objects.get(pk=pk, is_superuser=True, is_active=True)
-        if user.password[-12:] != pv:
-            raise ValueError
+        return user if user.password[-12:] == pv else None
     except Exception:
+        return None
+
+
+@require_GET
+def history(request):
+    user = _user(request)
+    if not user:
+        return JsonResponse({'error': 'Dobara login karein'}, status=401)
+    rows = [{'title': n.title, 'body': n.body,
+             'time': timezone.localtime(n.created_at).strftime('%d-%m-%Y %I:%M %p')}
+            for n in AdminNotification.objects.filter(user=user)[:200]]
+    resp = JsonResponse({'rows': rows})
+    resp['Cache-Control'] = 'no-store'
+    return resp
+
+
+@csrf_exempt
+@require_POST
+def push_token(request):
+    user = _user(request)
+    if not user:
         return JsonResponse({'error': 'Dobara login karein'}, status=401)
     d = _body(request)
     token = str(d.get('token', ''))[:255]
