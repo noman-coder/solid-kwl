@@ -1461,4 +1461,10 @@ urlpatterns += [
     path('api/admin/login/', views_admin_push.login),
     path('api/admin/push-token/', views_admin_push.push_token),
     path('api/admin/history/', views_admin_push.history),
+    path('api/admin/riders/', views_admin_push.riders),
+    path('api/admin/riders/<str:kind>/<int:pk>/<str:action>/', views_admin_push.riders),
+    path('api/admin/approvals/', views_admin_push.approvals),
+    path('api/admin/approvals/<str:kind>/<int:pk>/<str:action>/', views_admin_push.approvals),
+    path('api/admin/order/<int:pk>/', views_admin_push.order),
+    path('api/admin/order/<int:pk>/<str:action>/', views_admin_push.order),
 ]

@@ -27,6 +27,7 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application|; s|android:label="[^"]*"|android:label="KC Admin"|' $M
           rm -rf test
+      - run: python3 ../vendor_app/tool/patch_notification.py android
       - name: Release signing
         env:
           KS: ${{ secrets.ADMIN_KEYSTORE_BASE64 }}
