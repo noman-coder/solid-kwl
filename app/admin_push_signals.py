@@ -13,7 +13,7 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.utils import timezone
 
-from . import rider_push
+from . import admin_access, rider_push
 from django.contrib.auth.models import User
 
 from .models import AdminNotification, AdminPushToken, CustomerProfile, Notification, SaleOrder, VendorProfile
@@ -47,12 +47,28 @@ def order_details(o):
     return '\n'.join(lines)
 
 
+def alert_feature(title, order):
+    """Alert kis feature se talluq rakhta hai (us ki 'show' ijazat zaroori hai)."""
+    if order:
+        return 'orders'
+    if title == 'Naya customer':
+        return 'customers'
+    if title.startswith('Naya vendor'):
+        return 'vendors'
+    return 'alerts'
+
+
 def _deliver(title, body, user_id=None, channel='admin_alerts'):
     order = find_order(f'{title} {body}')
     text = order_details(order) if order else body
-    admins = User.objects.filter(is_superuser=True, is_active=True)
+    admins = admin_access.app_admins()
     if user_id:
-        admins = admins.filter(pk=user_id)
+        target = User.objects.filter(pk=user_id).first()
+        # Main admin ki notification app wale (non-superuser) admins ko bhi jati hai
+        mirror = bool(target) and admin_access.is_main(target)
+        admins = [u for u in admins if u.pk == user_id or (mirror and not u.is_superuser)]
+    feature = alert_feature(title, order)
+    admins = [u for u in admins if admin_access.can(u, feature)]
     AdminNotification.objects.bulk_create(
         [AdminNotification(user=u, title=title[:200], body=text) for u in admins])
     tokens = list(AdminPushToken.objects.filter(user__in=admins).values_list('token', flat=True))

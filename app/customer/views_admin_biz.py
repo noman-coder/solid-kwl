@@ -13,7 +13,7 @@ from django.views.decorators.csrf import csrf_exempt
 from ..models import (Coupon, DeliveryArea, DeliverySettings, OrderReview, SaleOrder, SaleOrderItem,
                       ShopBanner, VendorPayment, VendorProfile)
 from ..vendor_commission import vendor_earnings
-from .views_admin_push import _body, _user
+from .views_admin_push import _body, _gate
 from .views_rider_portal import _money
 
 ZERO = Decimal(0)
@@ -181,9 +181,9 @@ def change(request, section, pk, action, d, user):
 
 @csrf_exempt
 def biz(request, section, pk=0, action=''):
-    user = _user(request)
-    if not user:
-        return JsonResponse({'error': 'Dobara login karein'}, status=401)
+    user, denied = _gate(request, section)
+    if denied:
+        return denied
     if not action:
         return JsonResponse(listing(section))
     if request.method != 'POST':

@@ -6,6 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'main.dart';
 import 'theme.dart';
 
+/// /api/admin/me/ ka jawab: {main: bool, features: {key: {show, allow}}}
+Map? me;
+bool sees(String f) => me?['features']?[f]?['show'] == true;
+bool can(String f) => me?['features']?[f]?['allow'] == true;
+
 Future<String> tok() async => (await SharedPreferences.getInstance()).getString('t') ?? '';
 
 Future<Map> read(http.Response r) async {
@@ -127,7 +132,7 @@ class _ListPage extends State<ListPage> {
                         trailing: r['order_id'] == null ? null : const Icon(Icons.chevron_right),
                         onTap: r['order_id'] == null ? null : () => openOrder(r['order_id'])),
                     if (r['phone'] != '') contact('Phone', r['phone']),
-                    for (final a in r['actions'])
+                    for (final a in can(widget.section) ? r['actions'] : const [])
                       TextButton(onPressed: busy ? null : () => act(r, a), child: Text(a)),
                   ]))),
       ]));
@@ -177,7 +182,7 @@ class _FormPage extends State<FormPage> {
               obscureText: e.key == 'password',
               decoration: InputDecoration(labelText: e.value)),
         const SizedBox(height: 16),
-        for (final b in widget.buttons.entries)
+        for (final b in can(widget.section == 'rider' ? 'rider_create' : widget.section) ? widget.buttons.entries : const <MapEntry<String, String>>[])
           FilledButton(onPressed: busy ? null : () => send(b.key), child: Text(b.value)),
       ]));
 }

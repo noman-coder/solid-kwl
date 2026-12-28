@@ -98,6 +98,7 @@ class _OrderPage extends State<OrderPage> {
           ? await http.get(Uri.parse('$base/api/admin/order/${widget.id}/'),
               headers: {'Authorization': 'Bearer $auth'}).timeout(const Duration(seconds: 30))
           : await post('order/${widget.id}/$action/', {'reason': reason}, auth);
+      me ??= await getJson('me/'); // notification se seedha khulne par
       final d = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
       if (r.statusCode == 200) {
         order = d;
@@ -138,10 +139,10 @@ class _OrderPage extends State<OrderPage> {
           if (order!['customer'] != '') contact('Customer', order!['customer']),
           if (order!['store'] != '') contact('Store', order!['store']),
           if (order!['rider'] != '') contact('Rider', order!['rider']),
-          for (final r in order!['riders'])
+          for (final r in can('orders') ? order!['riders'] : const [])
             OutlinedButton(
                 onPressed: busy ? null : () => load('assign', '${r['id']}'), child: Text('Rider dein: ${r['name']}')),
-          for (final a in order!['actions'])
+          for (final a in can('orders') ? order!['actions'] : const [])
             FilledButton(onPressed: busy ? null : () => confirm(a), child: Text(a)),
         ],
       ]));
@@ -225,7 +226,7 @@ class _Approvals extends State<Approvals> {
                 if (r['image'] != '')
                   Image.network(r['image'], height: 160, errorBuilder: (_, __, ___) => const Text('Photo nahi khuli')),
                 ListTile(title: Text(r['title']), subtitle: Text(r['sub'])),
-                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                if (can('approvals')) Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                   TextButton(onPressed: busy ? null : () => act(r, 'reject'), child: const Text('Reject')),
                   FilledButton(onPressed: busy ? null : () => act(r, 'approve'), child: const Text('Approve')),
                   const SizedBox(width: 12),
@@ -311,7 +312,7 @@ class _Riders extends State<Riders> {
               FadeCard(
                   child: Column(children: [
                 ListTile(title: Text('Cash handover - ${h['title']}'), subtitle: Text(h['sub'])),
-                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                if (can('riders')) Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                   TextButton(onPressed: busy ? null : () => act('cash', h['id'], 'reject', h['title']), child: const Text('Reject')),
                   FilledButton(onPressed: busy ? null : () => act('cash', h['id'], 'confirm', h['title']), child: const Text('Confirm')),
                 ]),
@@ -324,7 +325,7 @@ class _Riders extends State<Riders> {
                         Text(r['name'], style: Theme.of(context).textTheme.titleMedium),
                         Text(r['sub']),
                         contact('Phone', r['phone']),
-                        TextButton(
+                        if (can('riders')) TextButton(
                             onPressed: busy
                                 ? null
                                 : () => act('rider', r['id'], r['active'] ? 'block' : 'unblock', r['name']),

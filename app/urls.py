@@ -1456,9 +1456,13 @@ urlpatterns = [
 
 
 # Admin push app API
-from .customer import views_admin_push, views_admin_more, views_admin_biz
+from .customer import views_admin_push, views_admin_more, views_admin_biz, views_admin_manage, views_admin_security
 urlpatterns += [
     path('api/admin/login/', views_admin_push.login),
+    path('api/admin/me/', views_admin_manage.me),
+    path('api/admin/security/', views_admin_security.security),
+    path('api/admin/admins/', views_admin_manage.admins),
+    path('api/admin/admins/<int:pk>/<str:action>/', views_admin_manage.admins),
     path('api/admin/push-token/', views_admin_push.push_token),
     path('api/admin/history/', views_admin_push.history),
     path('api/admin/biz/<str:section>/', views_admin_biz.biz),

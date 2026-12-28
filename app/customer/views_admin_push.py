@@ -1,4 +1,4 @@
-"""Admin push app: login (superuser + ADMIN_APP_KEY) aur FCM token register / remove."""
+"""Admin push app: login (app admin + ADMIN_APP_KEY) aur FCM token register / remove."""
 import json
 import os
 
@@ -13,8 +13,9 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from ..admin_push_signals import find_order, order_details
-from ..models import AdminNotification, AdminPushToken, DeliveryInfo, Product, RiderProfile, SaleOrder, VendorProfile
+from .. import admin_access
+from ..admin_push_signals import alert_feature, find_order, order_details
+from ..models import AdminNotification, AdminPushToken, DeliveryInfo, LoginAttempt, Product, RiderProfile, SaleOrder, VendorProfile
 from . import rider_cash_service, store_orders
 from .views_rider_portal import TRACK_STATUSES, _assign, rider_balances
 from .views_customer_auth import get_client_ip
@@ -29,6 +30,12 @@ def _body(request):
         return {}
 
 
+def _log_login(request, user, ok, reason='Admin app'):
+    LoginAttempt.objects.create(user=user, username=user.username, ip_address=get_client_ip(request) or '0.0.0.0',
+                                user_agent=request.META.get('HTTP_USER_AGENT', '')[:255],
+                                is_success=ok, failure_reason=reason)
+
+
 @csrf_exempt
 @require_POST
 def login(request):
@@ -37,29 +44,44 @@ def login(request):
     if cache.get(lock, 0) >= 5:
         return JsonResponse({'error': '10 minute baad try karein'}, status=429)
     u = authenticate(request, username=d.get('username'), password=d.get('password'))
-    if not (key and d.get('key') == key and u and u.is_superuser):
+    if not (key and d.get('key') == key and u and admin_access.is_app_admin(u)):
         cache.set(lock, cache.get(lock, 0) + 1, 600)
+        if u:   # ghalat password Django signal khud likhta hai; yeh sahi password, ghalat key / ijazat
+            _log_login(request, u, False, 'Admin app: key ghalat ya ijazat nahi')
         return JsonResponse({'error': 'Login ghalat hai'}, status=401)
+    _log_login(request, u, True)
     return JsonResponse({'token': signing.dumps([u.pk, u.password[-12:]], salt=SALT)})
 
 
 def _user(request):
     try:
         pk, pv = signing.loads(request.headers.get('Authorization', '')[7:], salt=SALT, max_age=365 * 86400)
-        user = User.objects.get(pk=pk, is_superuser=True, is_active=True)
-        return user if user.password[-12:] == pv else None
+        user = User.objects.get(pk=pk, is_active=True)
+        return user if user.password[-12:] == pv and admin_access.is_app_admin(user) else None
     except Exception:
         return None
 
 
-@require_GET
-def history(request):
+def _gate(request, feature):
+    """(user, None) agar ijazat hai, warna (None, error). GET = show, baqi = allow."""
     user = _user(request)
     if not user:
-        return JsonResponse({'error': 'Dobara login karein'}, status=401)
+        return None, JsonResponse({'error': 'Dobara login karein'}, status=401)
+    if not admin_access.can(user, feature, write=request.method != 'GET'):
+        return None, JsonResponse({'error': 'Aap ko is ki ijazat nahi'}, status=403)
+    return user, None
+
+
+@require_GET
+def history(request):
+    user, denied = _gate(request, 'alerts')
+    if denied:
+        return denied
+    perms = admin_access.permissions(user)
     rows = [{'title': n.title, 'body': n.body, 'order_id': getattr(find_order(f'{n.title} {n.body}'), 'pk', None),
              'time': timezone.localtime(n.created_at).strftime('%d-%m-%Y %I:%M %p')}
-            for n in AdminNotification.objects.filter(user=user)[:100]]
+            for n in AdminNotification.objects.filter(user=user)[:100]
+            if perms.get(alert_feature(n.title, find_order(f'{n.title} {n.body}')), {}).get('show')]
     resp = JsonResponse({'rows': rows})
     resp['Cache-Control'] = 'no-store'
     return resp
@@ -99,9 +121,9 @@ def _order_json(o):
 
 @csrf_exempt
 def order(request, pk, action=''):
-    user = _user(request)
-    if not user:
-        return JsonResponse({'error': 'Dobara login karein'}, status=401)
+    user, denied = _gate(request, 'orders')
+    if denied:
+        return denied
     o = SaleOrder.objects.select_related('customer', 'vendor').filter(pk=pk).first()
     if not o:
         return JsonResponse({'error': 'Order nahi mila'}, status=404)
@@ -138,8 +160,9 @@ def _image(request, product):
 
 @csrf_exempt
 def approvals(request, kind='', pk=0, action=''):
-    if not _user(request):
-        return JsonResponse({'error': 'Dobara login karein'}, status=401)
+    _, denied = _gate(request, 'approvals')
+    if denied:
+        return denied
     if not action:
         rows = [{'kind': 'vendor', 'id': v.pk, 'image': '', 'title': f'Vendor: {v.business_name}',
                  'sub': f'{v.vendor.name} | {v.vendor.contact_number} | {v.city or "-"}'}
@@ -176,9 +199,9 @@ def approvals(request, kind='', pk=0, action=''):
 
 @csrf_exempt
 def riders(request, kind='', pk=0, action=''):
-    user = _user(request)
-    if not user:
-        return JsonResponse({'error': 'Dobara login karein'}, status=401)
+    user, denied = _gate(request, 'riders')
+    if denied:
+        return denied
     if not action:
         out = []
         qs = RiderProfile.objects.annotate(

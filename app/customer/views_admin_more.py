@@ -12,7 +12,7 @@ from .. import customer_push, vendor_push
 from ..models import (CustomerProfile, Product, RiderProfile, RiderSettlement, SaleOrder,
                       VendorProfile, VendorPushToken)
 from ..vendor_commission import commission_percent
-from .views_admin_push import _body, _user
+from .views_admin_push import _body, _gate
 from .views_customer_auth import is_valid_phone, normalize_phone
 from .views_rider_portal import _money, rider_balances
 
@@ -91,9 +91,9 @@ def _fail(msg):
 
 @csrf_exempt
 def more(request, section, pk=0, action=''):
-    user = _user(request)
-    if not user:
-        return JsonResponse({'error': 'Dobara login karein'}, status=401)
+    user, denied = _gate(request, {'rider': 'rider_create'}.get(section, section))
+    if denied:
+        return denied
     if not action:
         return JsonResponse({'rows': _rows(section, request.GET.get('q', '').strip(),
                                            request.GET.get('status', ''))})
@@ -104,7 +104,7 @@ def more(request, section, pk=0, action=''):
 
     if section == 'customers' and action in ('block', 'unblock'):
         c = CustomerProfile.objects.select_related('user').filter(pk=pk).first()
-        if not c or not c.user or c.user.is_staff:
+        if not c or not c.user or c.user.is_staff or hasattr(c.user, 'admin_access'):
             return _fail('Yeh account block nahi ho sakta')
         c.user.is_active = action == 'unblock'
         c.user.save(update_fields=['is_active'])

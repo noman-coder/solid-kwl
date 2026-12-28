@@ -84,7 +84,7 @@ class _BizPage extends State<BizPage> {
       appBar: AppBar(title: Text(widget.title), actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: load)]),
       body: ListView(padding: const EdgeInsets.all(12), children: [
         if (busy) const LinearProgressIndicator(),
-        for (final b in buttons) FilledButton.icon(onPressed: busy ? null : () => run(0, b), icon: const Icon(Icons.add), label: Text(b['label'])),
+        for (final b in can(widget.section) ? buttons : const []) FilledButton.icon(onPressed: busy ? null : () => run(0, b), icon: const Icon(Icons.add), label: Text(b['label'])),
         if (note.isNotEmpty) Text(note),
         for (final r in rows)
           FadeCard(
@@ -99,7 +99,7 @@ class _BizPage extends State<BizPage> {
                           child: LinearProgressIndicator(
                               value: (r['bar'] as num).toDouble(), minHeight: 10, borderRadius: BorderRadius.circular(8))),
                     Wrap(children: [
-                      for (final a in r['actions'])
+                      for (final a in can(widget.section) ? r['actions'] : const [])
                         TextButton(onPressed: busy ? null : () => run(r['id'], a), child: Text(a['label'])),
                     ]),
                   ]))),

@@ -7,6 +7,8 @@ import 'main.dart';
 import 'more.dart';
 import 'theme.dart';
 import 'biz.dart';
+import 'admins.dart';
+import 'security.dart';
 
 Future<Map> getJson(String path) async => read(await http.get(Uri.parse('$base/api/admin/$path'),
     headers: {'Authorization': 'Bearer ${await tok()}'}).timeout(const Duration(seconds: 30)));
@@ -17,22 +19,57 @@ class Home extends StatefulWidget {
   State<Home> createState() => _Home();
 }
 
-class _Home extends State<Home> {
+class _Home extends State<Home> with WidgetsBindingObserver {
   final f = List.generate(3, (_) => TextEditingController());
   String auth = '', status = '';
   int tab = 0;
   bool busy = false;
+  String meError = '';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     tok().then((t) {
       if (mounted) setState(() => auth = t);
-      if (t.isNotEmpty) register();
+      if (t.isNotEmpty) {
+        register();
+        loadMe();
+      }
     });
     FirebaseMessaging.instance.onTokenRefresh.listen((_) {
       if (auth.isNotEmpty) register();
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && auth.isNotEmpty) loadMe();
+  }
+
+  /// Server se apni permissions lata hai
+  Future<void> loadMe() async {
+    try {
+      final r = await http.get(Uri.parse('$base/api/admin/me/'),
+          headers: {'Authorization': 'Bearer $auth'}).timeout(const Duration(seconds: 30));
+      if (r.statusCode == 401) {
+        await (await SharedPreferences.getInstance()).remove('t');
+        auth = '';
+        me = null;
+        return show('Dobara login karein');
+      }
+      me = await read(r);
+      meError = '';
+    } catch (e) {
+      meError = 'Permissions load nahi huin: $e';
+    }
+    if (mounted) setState(() {});
   }
 
   void show(String s) {
@@ -68,6 +105,7 @@ class _Home extends State<Home> {
         f[1].clear();
         f[2].clear();
         await register();
+        await loadMe();
       }
     } catch (e) {
       show('$e');
@@ -81,6 +119,7 @@ class _Home extends State<Home> {
       if (r.statusCode != 200 && r.statusCode != 401) return show('Logout nahi hua, dobara try karein');
       await (await SharedPreferences.getInstance()).remove('t');
       auth = '';
+      me = null;
       tab = 0;
       show('Logout ho gaya');
     } catch (e) {
@@ -119,37 +158,58 @@ class _Home extends State<Home> {
   @override
   Widget build(BuildContext context) {
     if (auth.isEmpty) return loginPage();
-    final pages = [const Dashboard(), const ListPage('orders', 'Orders', search: true), const Alerts(), menu()];
+    if (me == null) {
+      return Scaffold(
+          body: Center(
+              child: meError.isEmpty
+                  ? const CircularProgressIndicator()
+                  : Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(meError, textAlign: TextAlign.center),
+                      FilledButton(onPressed: loadMe, child: const Text('Dobara try karein')),
+                      TextButton(onPressed: logout, child: const Text('Logout')),
+                    ])));
+    }
+    final tabs = <(IconData, String, Widget)>[
+      if (sees('dashboard')) (Icons.dashboard, 'Dashboard', const Dashboard()),
+      if (sees('orders')) (Icons.receipt_long, 'Orders', const ListPage('orders', 'Orders', search: true)),
+      if (sees('alerts')) (Icons.notifications, 'Alerts', const Alerts()),
+      (Icons.apps, 'Menu', menu()),
+    ];
+    final at = tab.clamp(0, tabs.length - 1);
     return Scaffold(
         body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300), child: KeyedSubtree(key: ValueKey(tab), child: pages[tab])),
-        bottomNavigationBar: NavigationBar(
-            selectedIndex: tab,
-            onDestinationSelected: (i) => setState(() => tab = i),
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.dashboard), label: 'Dashboard'),
-              NavigationDestination(icon: Icon(Icons.receipt_long), label: 'Orders'),
-              NavigationDestination(icon: Icon(Icons.notifications), label: 'Alerts'),
-              NavigationDestination(icon: Icon(Icons.apps), label: 'Menu'),
-            ]));
+            duration: const Duration(milliseconds: 300),
+            child: KeyedSubtree(key: ValueKey(tabs[at].$2), child: tabs[at].$3)),
+        // NavigationBar ko kam se kam 2 tabs chahiye
+        bottomNavigationBar: tabs.length < 2
+            ? null
+            : NavigationBar(
+                selectedIndex: at,
+                onDestinationSelected: (i) {
+                  setState(() => tab = i);
+                  loadMe();
+                },
+                destinations: [for (final t in tabs) NavigationDestination(icon: Icon(t.$1), label: t.$2)]));
   }
 
   Widget menu() {
     final items = <(IconData, String, Widget)>[
-      (Icons.verified, 'Approvals', const Approvals()),
-      (Icons.delivery_dining, 'Riders', const Riders()),
-      (Icons.person_add, 'Naya rider', riderForm),
-      (Icons.payments, 'Rider payout', const ListPage('payout', 'Rider payout')),
-      (Icons.people, 'Customers', const ListPage('customers', 'Customers', search: true)),
-      (Icons.store, 'Vendors', const ListPage('vendors', 'Vendors', search: true)),
-      (Icons.campaign, 'Broadcast', broadcastForm),
-      (Icons.account_balance_wallet, 'Vendor hisaab', const BizPage('accounts', 'Vendor hisaab')),
-      (Icons.bar_chart, 'Reports', const BizPage('reports', 'Reports')),
-      (Icons.star, 'Reviews', const BizPage('reviews', 'Reviews')),
-      (Icons.storefront, 'Store control', const BizPage('stores', 'Store control')),
-      (Icons.local_offer, 'Coupons', const BizPage('coupons', 'Coupons')),
-      (Icons.image, 'Banners', const BizPage('banners', 'Banners')),
-      (Icons.local_shipping, 'Delivery', const BizPage('delivery', 'Delivery settings')),
+      if (sees('approvals')) (Icons.verified, 'Approvals', const Approvals()),
+      if (sees('riders')) (Icons.delivery_dining, 'Riders', const Riders()),
+      if (sees('rider_create')) (Icons.person_add, 'Naya rider', riderForm),
+      if (sees('payout')) (Icons.payments, 'Rider payout', const ListPage('payout', 'Rider payout')),
+      if (sees('customers')) (Icons.people, 'Customers', const ListPage('customers', 'Customers', search: true)),
+      if (sees('vendors')) (Icons.store, 'Vendors', const ListPage('vendors', 'Vendors', search: true)),
+      if (sees('broadcast')) (Icons.campaign, 'Broadcast', broadcastForm),
+      if (sees('accounts')) (Icons.account_balance_wallet, 'Vendor hisaab', const BizPage('accounts', 'Vendor hisaab')),
+      if (sees('reports')) (Icons.bar_chart, 'Reports', const BizPage('reports', 'Reports')),
+      if (sees('reviews')) (Icons.star, 'Reviews', const BizPage('reviews', 'Reviews')),
+      if (sees('stores')) (Icons.storefront, 'Store control', const BizPage('stores', 'Store control')),
+      if (sees('coupons')) (Icons.local_offer, 'Coupons', const BizPage('coupons', 'Coupons')),
+      if (sees('banners')) (Icons.image, 'Banners', const BizPage('banners', 'Banners')),
+      if (sees('delivery')) (Icons.local_shipping, 'Delivery', const BizPage('delivery', 'Delivery settings')),
+      if (sees('security')) (Icons.security, 'Security logs', const SecurityPage()),
+      if (me?['main'] == true) (Icons.admin_panel_settings, 'Admins', const AdminsPage()),
     ];
     return Scaffold(
         appBar: AppBar(title: const Text('Menu')),
