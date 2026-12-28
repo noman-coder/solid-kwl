@@ -64,3 +64,44 @@ class AdminAccessTests(TestCase):
         for kind in ('login', 'alerts', 'access', 'audit', 'website', 'sessions', 'blocked', 'otp', 'ai',
                      'lockouts', 'failures', 'logins'):
             self.assertEqual(self.get(f'security/?type={kind}&q=a', boss).status_code, 200, kind)
+
+    def test_main_creates_superuser_with_own_password(self):
+        boss = self.token('boss')
+        body = {'username': 'chief', 'password': PASSWORD, 'superuser': True, 'main_password': 'wrong'}
+        self.assertEqual(self.post('admins/0/create/', body, boss).status_code, 400)
+        body['main_password'] = PASSWORD
+        self.assertEqual(self.post('admins/0/create/', body, boss).status_code, 200)
+        self.assertTrue(User.objects.get(username='chief').is_superuser)
+        self.assertEqual(self.get('biz/coupons/', self.token('chief')).status_code, 403)
+
+    def test_guard_blocks_website_changes_to_superusers(self):
+        from django.core.exceptions import PermissionDenied
+        from django.test import RequestFactory
+        from app.admin_guard import AdminGuardMiddleware
+
+        other = User.objects.get(username='other')
+
+        def as_user(actor, work):
+            request = RequestFactory().get('/')
+            request.user = actor
+            AdminGuardMiddleware(lambda r: work())(request)
+
+        boss = User.objects.get(username='boss')
+        boss.set_password('Another-pass-123')
+        with self.assertRaises(PermissionDenied):
+            as_user(other, boss.save)
+        with self.assertRaises(PermissionDenied):
+            as_user(boss, lambda: User.objects.create_superuser('x', password=PASSWORD))
+        with self.assertRaises(PermissionDenied):
+            as_user(other, User.objects.get(username='boss').delete)
+        other.is_active = False
+        as_user(boss, other.save)
+
+    def test_main_promotes_and_demotes(self):
+        boss = self.token('boss')
+        pk = User.objects.get(username='other').pk
+        self.assertEqual(self.post(f'admins/{pk}/demote/', {}, boss).status_code, 200)
+        self.assertFalse(User.objects.get(pk=pk).is_superuser)
+        r = self.post(f'admins/{pk}/promote/', {'main_password': PASSWORD}, boss)
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(User.objects.get(pk=pk).is_superuser)

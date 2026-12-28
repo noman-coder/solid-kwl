@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
@@ -25,11 +26,17 @@ class _Home extends State<Home> with WidgetsBindingObserver {
   int tab = 0;
   bool busy = false;
   String meError = '';
+  Timer? poll;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Main admin ki tabdeeli khuli app par bhi lag jaye
+    poll = Timer.periodic(const Duration(seconds: 10), (_) {
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (auth.isNotEmpty && (state == null || state == AppLifecycleState.resumed)) loadMe();
+    });
     tok().then((t) {
       if (mounted) setState(() => auth = t);
       if (t.isNotEmpty) {
@@ -44,6 +51,7 @@ class _Home extends State<Home> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    poll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -55,22 +63,36 @@ class _Home extends State<Home> with WidgetsBindingObserver {
 
   /// Server se apni permissions lata hai
   Future<void> loadMe() async {
+    final token = auth;
     try {
       final r = await http.get(Uri.parse('$base/api/admin/me/'),
-          headers: {'Authorization': 'Bearer $auth'}).timeout(const Duration(seconds: 30));
+          headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 30));
+      if (!mounted || token != auth) return; // is dauran logout ho gaya
       if (r.statusCode == 401) {
         await (await SharedPreferences.getInstance()).remove('t');
+        if (!mounted) return;
+        closePages();
         auth = '';
         me = null;
+        tab = 0;
         return show('Dobara login karein');
       }
-      me = await read(r);
+      final fresh = await read(r);
+      if (!mounted || token != auth) return;
+      final changed = me != null && jsonEncode(me) != jsonEncode(fresh);
+      me = fresh;
       meError = '';
+      if (changed) {
+        closePages(); // purani ijazat wali khuli screen band
+        say(context, 'Aap ki permissions badal di gayi hain');
+      }
     } catch (e) {
       meError = 'Permissions load nahi huin: $e';
     }
     if (mounted) setState(() {});
   }
+
+  void closePages() => Navigator.of(context).popUntil((route) => route.isFirst);
 
   void show(String s) {
     if (mounted) setState(() => status = s);

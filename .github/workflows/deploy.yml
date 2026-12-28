@@ -693,7 +693,8 @@ jobs:
           import os
           from django.contrib.auth import get_user_model
           User = get_user_model()
-          username = os.environ.get('SUPERUSER_NAME')
+          # Deploy sirf main admin ka superuser banata hai; baqi superuser admin app se
+          username = os.environ.get('MAIN_ADMIN_USERNAME') or os.environ.get('SUPERUSER_NAME')
           email = os.environ.get('SUPERUSER_EMAIL')
           password = os.environ.get('SUPERUSER_PASSWORD')
           if username and password:

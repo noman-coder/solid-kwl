@@ -8,6 +8,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from .. import admin_access
+from ..admin_guard import from_admin_app
 from ..models import AccessLog, AdminAccess, AdminPushToken
 from .views_admin_push import _body, _user
 from .views_customer_auth import get_client_ip
@@ -83,21 +84,28 @@ def admins(request, pk=0, action=''):
         problem = _password_error(password, User(username=username))
         if problem:
             return _error(problem)
+        superuser = d.get('superuser') is True
+        if superuser and not user.check_password(str(d.get('main_password', ''))):
+            return _error('Aap ka (main admin) password ghalat hai')
         try:
-            with transaction.atomic():
-                # staff / superuser NAHI: yeh account website ke admin panel mein nahi ja sakta
-                new = User.objects.create_user(username=username, password=password)
+            with from_admin_app(), transaction.atomic():
+                # Aam app admin website ke admin panel mein nahi ja sakta; superuser ja sakta hai
+                make = User.objects.create_superuser if superuser else User.objects.create_user
+                new = make(username=username, password=password)
                 AdminAccess.objects.create(user=new, features=admin_access.clean({}))
         except IntegrityError:
             return _error('Yeh username pehle se hai')
-        _record(request, user, 'create admin', username)
+        _record(request, user, 'create superuser' if superuser else 'create admin', username)
         return JsonResponse({'ok': True, 'id': new.pk})
 
     target = User.objects.filter(Q(is_superuser=True) | Q(admin_access__isnull=False), pk=pk).first()
     if not target or target.username == admin_access.main_username():
         return _error('Admin nahi mila', 404)
 
-    with transaction.atomic():
+    if action == 'promote' and not user.check_password(str(d.get('main_password', ''))):
+        return _error('Aap ka (main admin) password ghalat hai')
+
+    with from_admin_app(), transaction.atomic():
         if action == 'reset':
             # superuser: wapas poori ijazat. App wala admin: sab band.
             row = AdminAccess.objects.filter(user=target).first()
@@ -126,9 +134,13 @@ def admins(request, pk=0, action=''):
             row.save()
             if row.blocked:
                 AdminPushToken.objects.filter(user=target).delete()
+        elif action in ('promote', 'demote'):
+            # app permissions jaisi hain waisi rehti hain
+            AdminAccess.objects.get_or_create(
+                user=target, defaults={'features': admin_access.permissions(target)})
+            target.is_superuser = target.is_staff = action == 'promote'
+            target.save(update_fields=['is_superuser', 'is_staff'])
         elif action == 'password':
-            if target.is_superuser:
-                return _error('Superuser ka password website se badlein')
             password = str(d.get('password', ''))
             problem = _password_error(password, target)
             if problem:

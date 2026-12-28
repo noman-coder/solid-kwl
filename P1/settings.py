@@ -183,6 +183,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'app.admin_guard.AdminGuardMiddleware',
     'app.module_access.ModuleAccessMiddleware',   # blocks URLs of OFF modules / roles without access
     'axes.middleware.AxesMiddleware',
     'app.middleware.SecurityMiddleware',

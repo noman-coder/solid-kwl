@@ -22,7 +22,7 @@ Future<Map<String, String>?> ask(BuildContext context, String title, Map<String,
                       padding: const EdgeInsets.only(bottom: 8),
                       child: TextField(
                           controller: input[e.key],
-                          obscureText: e.key == 'password',
+                          obscureText: e.key.endsWith('password'),
                           decoration: InputDecoration(labelText: e.value))),
               ])),
               actions: [
@@ -62,11 +62,15 @@ class _AdminsPage extends State<AdminsPage> {
     if (mounted) setState(() => busy = false);
   }
 
-  Future<void> add() async {
-    final v = await ask(context, 'Naya admin', {'username': 'Username', 'password': 'Password (8+ harf)'});
+  Future<void> add({bool superuser = false}) async {
+    final v = await ask(context, superuser ? 'Naya superuser (website par poora control)' : 'Naya admin', {
+      'username': 'Username',
+      'password': 'Password (8+ harf)',
+      if (superuser) 'main_password': 'Aap ka apna password',
+    });
     if (v == null || !mounted) return;
     try {
-      await adminPost(0, 'create', v);
+      await adminPost(0, 'create', {...v, 'superuser': superuser});
     } catch (e) {
       if (mounted) say(context, e);
     }
@@ -79,6 +83,10 @@ class _AdminsPage extends State<AdminsPage> {
       body: ListView(padding: const EdgeInsets.all(12), children: [
         if (busy) const LinearProgressIndicator(),
         FilledButton.icon(onPressed: busy ? null : add, icon: const Icon(Icons.person_add), label: const Text('Naya admin')),
+        OutlinedButton.icon(
+            onPressed: busy ? null : () => add(superuser: true),
+            icon: const Icon(Icons.shield),
+            label: const Text('Naya superuser')),
         if (note.isNotEmpty) Text(note),
         for (final a in admins)
           FadeCard(
@@ -136,6 +144,13 @@ class _AdminEdit extends State<AdminEdit> {
     if (v != null && mounted) await send(action);
   }
 
+  Future<void> role() async {
+    if (widget.admin['superuser']) return confirm('demote', 'Superuser hatayein?');
+    final v = await ask(context, 'Superuser banayein? (website par poora control)',
+        {'main_password': 'Aap ka apna password'});
+    if (v != null && mounted) await send('promote', v);
+  }
+
   Future<void> password() async {
     final v = await ask(context, 'Naya password', {'password': 'Password (8+ harf)'});
     if (v != null && mounted) await send('password', v);
@@ -157,8 +172,10 @@ class _AdminEdit extends State<AdminEdit> {
                   : () => confirm(widget.admin['active'] ? 'block' : 'unblock',
                       widget.admin['active'] ? 'Is admin ko block karein?' : 'Unblock karein?'),
               child: Text(widget.admin['active'] ? 'Block' : 'Unblock')),
-          if (!widget.admin['superuser'])
-            OutlinedButton(onPressed: busy ? null : password, child: const Text('Password reset')),
+          OutlinedButton(onPressed: busy ? null : password, child: const Text('Password reset')),
+          OutlinedButton(
+              onPressed: busy ? null : role,
+              child: Text(widget.admin['superuser'] ? 'Superuser hatayein' : 'Superuser banayein')),
         ]),
         for (final f in widget.catalog)
           Card(
