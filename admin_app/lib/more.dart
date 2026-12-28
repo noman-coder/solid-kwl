@@ -114,8 +114,17 @@ class _ListPage extends State<ListPage> {
                   padding: const EdgeInsets.all(8),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     ListTile(
-                        title: Text(r['title']),
-                        subtitle: r['sub'] == '' ? null : Text(r['sub']),
+                        title: Text(r['title'], style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: r['sub'] == ''
+                            ? null
+                            : widget.section == 'orders'
+                                ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                    Text('${r['sub']}'.split(' | ').take(2).join(' • ')),
+                                    const SizedBox(height: 6),
+                                    Badge2('${r['sub']}'.split(' | ').last),
+                                  ])
+                                : Text(r['sub']),
+                        trailing: r['order_id'] == null ? null : const Icon(Icons.chevron_right),
                         onTap: r['order_id'] == null ? null : () => openOrder(r['order_id'])),
                     if (r['phone'] != '') contact('Phone', r['phone']),
                     for (final a in r['actions'])

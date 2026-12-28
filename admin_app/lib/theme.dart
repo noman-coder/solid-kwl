@@ -17,15 +17,24 @@ ThemeData adminTheme() {
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
   return ThemeData(
     colorScheme: ColorScheme.fromSeed(seedColor: red).copyWith(primary: red, surface: Colors.white),
-    scaffoldBackgroundColor: const Color(0xFFFBF5F5),
-    appBarTheme: const AppBarTheme(backgroundColor: red, foregroundColor: Colors.white, centerTitle: true),
+    scaffoldBackgroundColor: const Color(0xFFF6F7F9),
+    appBarTheme: const AppBarTheme(
+        backgroundColor: red,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        titleTextStyle: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)))),
+    navigationBarTheme: const NavigationBarThemeData(backgroundColor: Colors.white, indicatorColor: Color(0x22C8161D), elevation: 8),
+    chipTheme: const ChipThemeData(backgroundColor: Colors.white, selectedColor: Color(0x22C8161D), shape: StadiumBorder()),
     cardTheme: CardThemeData(
-        color: Colors.white, elevation: 2, shadowColor: const Color(0x33C8161D), margin: const EdgeInsets.symmetric(vertical: 6), shape: shape),
+        color: Colors.white, elevation: 1, shadowColor: const Color(0x22000000), margin: const EdgeInsets.symmetric(vertical: 6), shape: shape),
     inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white,
         contentPadding: const EdgeInsets.all(16),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+        enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE3E5E8)))),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(shape: shape, minimumSize: const Size(96, 48))),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.android: _Slide()}),
   );
@@ -50,4 +59,22 @@ class FadeCard extends StatelessWidget {
   const FadeCard({required this.child, super.key});
   @override
   Widget build(BuildContext context) => Appear(child: Card(child: child));
+}
+
+Color statusColor(String s) {
+  final t = s.toLowerCase();
+  if (t.contains('cancel') || t.contains('block') || t.contains('suspend')) return red;
+  if (t.contains('pending')) return const Color(0xFFD97706);
+  if (t.contains('deliver') || t.contains('active')) return const Color(0xFF15803D);
+  return const Color(0xFF1D4ED8);
+}
+
+class Badge2 extends StatelessWidget {
+  final String text;
+  const Badge2(this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: statusColor(text).withValues(alpha: .12), borderRadius: BorderRadius.circular(20)),
+      child: Text(text, style: TextStyle(color: statusColor(text), fontSize: 12, fontWeight: FontWeight.w700)));
 }

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'main.dart';
 import 'more.dart';
 import 'theme.dart';
+import 'biz.dart';
 
 Future<Map> getJson(String path) async => read(await http.get(Uri.parse('$base/api/admin/$path'),
     headers: {'Authorization': 'Bearer ${await tok()}'}).timeout(const Duration(seconds: 30)));
@@ -142,19 +143,39 @@ class _Home extends State<Home> {
       (Icons.people, 'Customers', const ListPage('customers', 'Customers', search: true)),
       (Icons.store, 'Vendors', const ListPage('vendors', 'Vendors', search: true)),
       (Icons.campaign, 'Broadcast', broadcastForm),
+      (Icons.account_balance_wallet, 'Vendor hisaab', const BizPage('accounts', 'Vendor hisaab')),
+      (Icons.bar_chart, 'Reports', const BizPage('reports', 'Reports')),
+      (Icons.star, 'Reviews', const BizPage('reviews', 'Reviews')),
+      (Icons.storefront, 'Store control', const BizPage('stores', 'Store control')),
+      (Icons.local_offer, 'Coupons', const BizPage('coupons', 'Coupons')),
+      (Icons.image, 'Banners', const BizPage('banners', 'Banners')),
+      (Icons.local_shipping, 'Delivery', const BizPage('delivery', 'Delivery settings')),
     ];
     return Scaffold(
         appBar: AppBar(title: const Text('Menu')),
         body: ListView(padding: const EdgeInsets.all(12), children: [
-          for (final (i, m) in items.indexed)
-            Appear(
-                index: i,
-                child: Card(
-                    child: ListTile(
-                        leading: CircleAvatar(backgroundColor: red, foregroundColor: Colors.white, child: Icon(m.$1)),
-                        title: Text(m.$2),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => m.$3))))),
+          GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 2,
+              childAspectRatio: 1.35,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 4,
+              children: [
+                for (final (i, m) in items.indexed)
+                  Appear(
+                      index: i,
+                      child: Card(
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => m.$3)),
+                              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                CircleAvatar(
+                                    radius: 26, backgroundColor: red.withValues(alpha: .1), foregroundColor: red, child: Icon(m.$1, size: 28)),
+                                const SizedBox(height: 10),
+                                Text(m.$2, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              ])))),
+              ]),
           const SizedBox(height: 12),
           Text(status, textAlign: TextAlign.center),
           FilledButton(onPressed: register, child: const Text('Alerts dobara check karein')),
@@ -191,30 +212,47 @@ class _Dashboard extends State<Dashboard> {
                 if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
                 if (s.hasError) return ListView(children: [ListTile(title: Text('${s.error}'), onTap: load)]);
                 final rows = s.data!['rows'] as List;
-                return GridView.count(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    crossAxisCount: 2,
-                    childAspectRatio: 1.15,
-                    crossAxisSpacing: 10,
-                    mainAxisSpacing: 10,
-                    padding: const EdgeInsets.all(12),
-                    children: [
-                      for (var i = 0; i < rows.length; i++)
-                        Appear(
-                            index: i,
-                            child: Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(gradient: redGradient, borderRadius: BorderRadius.circular(18)),
-                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Icon(icons[i % icons.length], color: Colors.white),
-                                  const Spacer(),
-                                  FittedBox(
-                                      child: Text('${rows[i]['title']}'.split(': ').last,
-                                          style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold))),
-                                  Text('${rows[i]['title']}'.split(': ').first,
-                                      maxLines: 2, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                                ]))),
-                    ]);
+                Widget tile(int i) {
+                  final parts = '${rows[i]['title']}'.split(': ');
+                  return Appear(
+                      index: i,
+                      child: Card(
+                          child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                CircleAvatar(
+                                    backgroundColor: red.withValues(alpha: .1), foregroundColor: red, child: Icon(icons[i % icons.length])),
+                                const Spacer(),
+                                FittedBox(child: Text(parts.last, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
+                                Text(parts.first, maxLines: 2, style: const TextStyle(color: Colors.black54, fontSize: 12)),
+                              ]))));
+                }
+
+                return ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
+                  if (rows.isNotEmpty)
+                    Appear(
+                        child: Container(
+                            padding: const EdgeInsets.all(22),
+                            decoration: BoxDecoration(gradient: redGradient, borderRadius: BorderRadius.circular(22)),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              const Text('Aaj ki sale', style: TextStyle(color: Colors.white70)),
+                              FittedBox(
+                                  child: Text('${rows[0]['title']}'.split(': ').last,
+                                      style: const TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.w800))),
+                              const Text('Khanewal Connect', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                            ]))),
+                  const Padding(
+                      padding: EdgeInsets.fromLTRB(4, 18, 4, 8),
+                      child: Text('Overview', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                  GridView.count(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisCount: 2,
+                      childAspectRatio: 1.15,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 4,
+                      children: [for (var i = 1; i < rows.length; i++) tile(i)]),
+                ]);
               })));
 }
 
