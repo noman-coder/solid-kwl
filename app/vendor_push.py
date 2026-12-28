@@ -64,9 +64,7 @@ def tokens_for(vendor):
     vid = _vendor_id(vendor)
     if not vid:
         return []
-    from .vendor_app_access import has_access
-    rows = VendorPushToken.objects.filter(profile__vendor_id=vid).select_related('profile__vendor')
-    return [r.token for r in rows if has_access(r.profile)]
+    return list(VendorPushToken.objects.filter(profile__vendor_id=vid).values_list('token', flat=True))
 
 
 # ---------------------------------------------------------------- sending

@@ -493,8 +493,3 @@ CUSTOMER_API_RATE_WINDOW = int(os.environ.get('CUSTOMER_API_RATE_WINDOW', '60'))
 CUSTOMER_LOGIN_IP_LIMIT = 0 if 'test' in sys.argv else int(os.environ.get('CUSTOMER_LOGIN_IP_LIMIT', '60'))
 CUSTOMER_LOGIN_IP_WINDOW = int(os.environ.get('CUSTOMER_LOGIN_IP_WINDOW', '300'))     # seconds
 CUSTOMER_REGISTER_IP_LIMIT = 0 if 'test' in sys.argv else int(os.environ.get('CUSTOMER_REGISTER_IP_LIMIT', '20'))  # ek ghante mein
-
-# Paid vendor mobile app (web portal is not affected). Set env VENDOR_APP_PAID_ONLY=0 to open it for everyone.
-VENDOR_APP_PAID_ONLY = os.environ.get('VENDOR_APP_PAID_ONLY', '1') != '0'
-# Vendor names or phone numbers that may use the app, comma separated (GitHub secret).
-VENDOR_APP_ALLOWED = os.environ.get('VENDOR_APP_ALLOWED', '')

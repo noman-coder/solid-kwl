@@ -54,7 +54,6 @@ import logging
 import re
 from datetime import datetime, time as dtime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from app import vendor_app_access
 from functools import wraps
 
 from django.contrib.auth import authenticate
@@ -195,8 +194,6 @@ def vendor_api(methods, approval_required=True):
                 return _secure(resp)
             if approval_required and not profile.is_approved:
                 return _secure(_err(PENDING_MSG, 403, code='pending'))
-            if approval_required and not vendor_app_access.has_access(profile):
-                return _secure(_err(vendor_app_access.MESSAGE, 403, code='subscription'))
             return _secure(view(request, profile, *args, **kwargs))
         return wrapper
     return deco
@@ -271,8 +268,6 @@ def api_login(request):
         return _err('Phone ya password ghalat hai', 401, code='bad_login')
 
     cache.delete(key)
-    if profile.is_approved and not vendor_app_access.has_access(profile):
-        return _err(vendor_app_access.MESSAGE, 403, code='subscription')
     profile.last_login_at = now()
     profile.save(update_fields=['last_login_at'])
     out = {'ok': True, 'token': _make_token(profile), 'vendor': _vendor_json(profile)}
