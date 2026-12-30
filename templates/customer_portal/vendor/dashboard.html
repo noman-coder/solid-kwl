@@ -96,6 +96,7 @@
             {% endif %}
             <a href="{% url 'vendor_store_settings' %}" class="vd-btn"><i class="bi bi-gear"></i> Store</a>
             {% if profile.is_approved %}
+                <a href="{% url 'vendor_store_qr' %}" class="vd-btn"><i class="bi bi-qr-code"></i> QR Code</a>
                 <a href="{% url 'vendor_location_verify' %}" class="vd-btn"><i class="bi bi-geo-alt"></i> {% if profile.location_verified %}Update Location{% else %}Verify Location{% endif %}</a>
             {% endif %}
             {% if profile.is_approved %}

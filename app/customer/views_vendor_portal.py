@@ -26,6 +26,9 @@ from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.contrib import messages
+from django.http import Http404, HttpResponse
+from django.utils.text import slugify
+from . import store_qr
 from django.contrib.auth import authenticate, logout
 from django.contrib.auth.models import User
 from django.core.cache import cache
@@ -1143,3 +1146,36 @@ def vendor_rider_cash_action(request, pk, action):
     except HandoverError as exc:
         messages.error(request, f'❌ {exc}')
     return redirect('vendor_rider_cash')
+
+
+# ============================================
+# STORE QR POSTER
+# ============================================
+
+def store_qr_response(profile, download):
+    """PNG response; vendor portal aur admin dono isi ko use karte hain."""
+    resp = HttpResponse(store_qr.poster_png(profile), content_type='image/png')
+    name = slugify(profile.business_name) or f'store-{profile.pk}'
+    kind = 'attachment' if download else 'inline'
+    resp['Content-Disposition'] = f'{kind}; filename="{name}-qr.png"'
+    resp['Cache-Control'] = 'private, no-store'
+    return resp
+
+
+@vendor_login_required
+def vendor_store_qr(request):
+    profile = request.user.vendor_profile
+    if not profile.is_approved:
+        messages.warning(request, 'QR code store approve hone ke baad banega.')
+        return redirect('vendor_dashboard')
+    return render(request, 'customer_portal/vendor/store_qr.html', {
+        'page_title': 'Store QR Code', 'profile': profile, 'link': store_qr.store_url(profile),
+    })
+
+
+@vendor_login_required
+def vendor_store_qr_png(request):
+    profile = request.user.vendor_profile      # sirf apna store
+    if not profile.is_approved:
+        raise Http404()
+    return store_qr_response(profile, request.GET.get('download') == '1')

@@ -1,6 +1,9 @@
 """Admin: vendor portal (vendor accounts + vendor product approvals)."""
 from ..models import *
 from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404
+from django.urls import path, reverse
 from django.utils.html import format_html
 from django.utils.timezone import now
 
@@ -32,12 +35,30 @@ class DeliveryAreaAdmin(admin.ModelAdmin):
 
 @admin.register(VendorProfile, site=admin.site)
 class VendorProfileAdmin(admin.ModelAdmin):
-    list_display = ('business_name', 'vendor', 'user', 'city', 'store_category', 'is_approved', 'location_verified', 'store_status', 'created_at', 'last_login_at')
+    list_display = ('business_name', 'qr_code', 'vendor', 'user', 'city', 'store_category', 'is_approved', 'location_verified', 'store_status', 'created_at', 'last_login_at')
     list_filter = ('is_approved', 'location_verified', 'store_status', 'store_category', 'city')
     search_fields = ('business_name', 'vendor__name', 'vendor__contact_number', 'user__email')
     readonly_fields = ('vendor', 'user', 'approved_at', 'last_login_at', 'created_at',
                        'latitude', 'longitude', 'location_accuracy_m', 'location_consent_at', 'location_verified_at')
     actions = ['approve_accounts', 'suspend_accounts', 'remove_location_verification']
+
+    def get_urls(self):
+        extra = [path('<int:pk>/qr.png', self.admin_site.admin_view(self.qr_png), name='app_vendorprofile_qr')]
+        return extra + super().get_urls()
+
+    def qr_png(self, request, pk):
+        from ..customer.views_vendor_portal import store_qr_response
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        profile = get_object_or_404(VendorProfile, pk=pk, is_approved=True)
+        return store_qr_response(profile, request.GET.get('download') == '1')
+
+    @admin.display(description='QR')
+    def qr_code(self, obj):
+        if not obj.is_approved:
+            return '-'
+        url = reverse('admin:app_vendorprofile_qr', args=[obj.pk])
+        return format_html('<a href="{}" target="_blank">View</a> | <a href="{}?download=1">PNG</a>', url, url)
 
     @admin.action(description='Approve selected vendors')
     def approve_accounts(self, request, queryset):

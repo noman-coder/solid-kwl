@@ -1,0 +1,31 @@
+{% extends 'customer_portal/base_shop.html' %}
+{% block bottom_nav %}{% endblock %}
+
+{% block title %}Store QR - {{ profile.business_name }}{% endblock %}
+
+{% block content %}
+<style>
+    .qr-wrap { max-width: 460px; margin: 24px auto; padding: 0 15px; text-align: center; }
+    .qr-img { width: 100%; height: auto; border-radius: 16px; border: 1px solid #ddd; }
+    .qr-btns { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 16px; }
+    .qr-btns > * { flex: 1 1 140px; }
+    .qr-link { word-break: break-all; font-size: .85rem; color: #666; margin-top: 12px; }
+    @media print {
+        body * { visibility: hidden; }
+        .qr-img { visibility: visible; position: fixed; top: 0; left: 0; right: 0; margin: auto;
+                  width: auto; max-width: 100%; max-height: 100vh; border: 0; }
+    }
+</style>
+<div class="qr-wrap">
+    <h4>Store QR Code</h4>
+    <p>Is poster ko print karke dukaan par lagayein ya WhatsApp status par lagayein.</p>
+    <img class="qr-img" src="{% url 'vendor_store_qr_png' %}" width="1080" height="1650"
+         alt="{{ profile.business_name }} QR code">
+    <div class="qr-btns">
+        <a class="btn btn-success" href="{% url 'vendor_store_qr_png' %}?download=1">Download PNG</a>
+        <button type="button" class="btn btn-outline-secondary" onclick="window.print()">Print</button>
+        <a class="btn btn-outline-secondary" href="{% url 'vendor_dashboard' %}">Dashboard</a>
+    </div>
+    <p class="qr-link">{{ link }}</p>
+</div>
+{% endblock %}
