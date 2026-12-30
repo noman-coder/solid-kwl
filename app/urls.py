@@ -1212,6 +1212,7 @@ urlpatterns = [
      path('api/customer/me/', views_customer_api.api_me, name='customer_api_me'),
      path('api/customer/push-token/', views_customer_api.api_push_token, name='customer_api_push_token'),    # C2
      path('api/customer/app-version/', views_customer_appupdate.api_app_version, name='customer_api_app_version'),  # update window
+     path('api/customer/app-version/set/', views_customer_appupdate.api_set_app_version, name='customer_api_app_version_set'),
      path('api/customer/usage/ping/', views_customer_api.api_usage_ping, name='customer_api_usage_ping'),
      path('api/customer/home/', views_customer_home.api_home, name='customer_api_home'),                      # C4
      path('api/customer/areas/', views_customer_home.api_areas, name='customer_api_areas'),                   # C4
