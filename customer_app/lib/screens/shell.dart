@@ -21,6 +21,10 @@ import 'notifications_screen.dart';
 import 'order_detail.dart';
 import 'orders_tab.dart';
 import 'stores_tab.dart';
+import 'package:app_links/app_links.dart';
+import '../services/deep_links.dart';
+import 'product_detail.dart';
+import 'store_detail.dart';
 
 /// Main screen of the app: 5 tabs (Home, Stores, Cart, Orders, Account).
 /// Guests (not logged in) can see all tabs too; login is only asked for at places like checkout / orders / account.
@@ -39,6 +43,7 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
   AppState? _state;
   PushTarget? _pendingOpen; // tapped, but the customer has not loaded yet
   bool _permChecked = false;
+  StreamSubscription<Uri>? _links; // shared store / product links
 
   static const _titles = ['Home', 'Stores', 'Cart', 'Orders', 'Account'];
 
@@ -50,6 +55,11 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
     Push.onMessage = _onPushMessage;
     Push.onOpen = _openTarget;
     _pendingOpen = Push.takePendingOpen();
+    // A tapped store / product link (also the one that started the app)
+    _links = AppLinks().uriLinkStream.listen(
+          _openLink,
+          onError: (Object e) => debugPrint('Link error: $e'),
+        );
     // New version on Google Play? (a short delay so the splash has finished fading out)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Future<void>.delayed(const Duration(milliseconds: 700), () {
@@ -77,6 +87,7 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
     Push.onOpen = null;
     InAppBanner.hide();
     _sub?.cancel();
+    _links?.cancel();
     super.dispose();
   }
 
@@ -162,6 +173,28 @@ class _CustomerShellState extends State<CustomerShell> with WidgetsBindingObserv
     } else {
       st.goTab(0);
     }
+  }
+
+  // ------------------------------------------------------------------ links
+
+  void _openLink(Uri uri) {
+    final link = DeepLink.parse(uri);
+    if (link == null) return;
+    // after the first frame, so the link that started the app can also be opened
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final nav = Navigator.of(context);
+      final id = link.id;
+      if (id == null) {
+        nav.popUntil((r) => r.isFirst);
+        AppScope.read(context).goTab(1); // the store list
+        return;
+      }
+      unawaited(nav.push<void>(MaterialPageRoute<void>(
+        builder: (_) => link.isStore ? StoreDetailScreen(storeId: id) : ProductDetailScreen(productId: id),
+      )));
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// Once after login: a clear notification permission screen (Android 13+). It does not come back after "Later".

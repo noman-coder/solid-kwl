@@ -44,6 +44,25 @@ if 'default_notification_channel_id' not in s:
         sys.exit('AndroidManifest.xml mein </application> nahi mila')
     s = s.replace('</application>', '        ' + META + '\n    </application>', 1)
 
+# Deep links: share kiya hua store / product link seedha app mein khule.
+# Server par .well-known/assetlinks.json mein is app ka SHA-256 bhi hona zaroori hai.
+LINK_HOST = 'khanewalconnect.store'
+LINKS = f'''            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:host="{LINK_HOST}"/>
+                <data android:pathPrefix="/shop/product/"/>
+                <data android:pathPrefix="/shop/stores/"/>
+            </intent-filter>
+'''
+if 'android:autoVerify' not in s:
+    if '</activity>' not in s:
+        sys.exit('AndroidManifest.xml mein </activity> nahi mila')
+    s = s.replace('</activity>', LINKS + '        </activity>', 1)
+
 # app ka naam (phone par icon ke neeche)
 if not re.search(r'android:label="[^"]*"', s):
     sys.exit('AndroidManifest.xml mein android:label nahi mila')

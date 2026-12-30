@@ -1,7 +1,7 @@
 name: kconn_customer
 description: Khanewal Connect Customer app (grahak ke liye)
 publish_to: 'none'
-version: 1.2.11+33
+version: 1.2.12+34
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -17,6 +17,8 @@ dependencies:
   cached_network_image: ^3.4.1
   # Phase C5: store ka link share karna
   share_plus: ^10.1.4
+  # share kiya hua store / product link seedha app mein khule
+  app_links: ^6.3.2
   # Play update and rating boxes
   in_app_update: ^4.2.3
   in_app_review: ^2.0.9

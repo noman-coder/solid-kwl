@@ -1,8 +1,26 @@
-[{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "store.khanewalconnect.app",
-        "sha256_cert_fingerprints": ["13:20:4D:EF:2F:DE:44:D1:64:57:6E:06:C3:DD:1A:A9:DC:06:80:C9:AE:9C:35:3A:F5:E0:C6:49:8F:7F:23:F6"]
-      }
-    }]
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "store.khanewalconnect.app",
+      "sha256_cert_fingerprints": [
+        "13:20:4D:EF:2F:DE:44:D1:64:57:6E:06:C3:DD:1A:A9:DC:06:80:C9:AE:9C:35:3A:F5:E0:C6:49:8F:7F:23:F6"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.khanewal.customer.app",
+      "sha256_cert_fingerprints": [
+        "B3:DE:6C:74:40:50:F3:84:7A:AD:44:B7:3F:96:D3:DD:CE:C7:49:6C:B7:E3:38:66:BD:13:68:EA:39:2B:43:BB"
+      ]
+    }
+  }
+]
