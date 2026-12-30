@@ -22,6 +22,7 @@ app_dir = os.path.join(android_dir, 'app')
 
 DESUGAR_VER = '2.1.4'
 GMS_VER = '4.4.2'
+CRASHLYTICS_VER = '3.0.2'
 
 
 def read(path):
@@ -107,5 +108,28 @@ if 'com.google.gms.google-services' not in s:
     ind = m.group(1)
     line = f'{ind}id("com.google.gms.google-services")' if kts else f'{ind}id "com.google.gms.google-services"'
     s = s[:m.end()] + '\n' + line + s[m.end():]
+
+# Crashlytics gradle plugin: sirf jab app is package ko use karti ho (customer app)
+pubspec = os.path.join(android_dir, '..', 'pubspec.yaml')
+if os.path.exists(pubspec) and re.search(r'^\s+firebase_crashlytics:', read(pubspec), re.M):
+    PLUGIN = 'com.google.firebase.crashlytics'
+    st = read(settings)
+    if PLUGIN not in st:
+        m = re.search(r'^([ \t]*)id\s*\(?\s*"com\.google\.gms\.google-services"[^\n]*apply false[^\n]*$', st, re.M)
+        if not m:
+            sys.exit('settings.gradle mein google-services plugin line nahi mili (Crashlytics)')
+        ind = m.group(1)
+        line = (f'{ind}id("{PLUGIN}") version "{CRASHLYTICS_VER}" apply false' if settings.endswith('.kts')
+                else f'{ind}id "{PLUGIN}" version "{CRASHLYTICS_VER}" apply false')
+        write(settings, st[:m.end()] + '\n' + line + st[m.end():])
+    if PLUGIN not in s:
+        m = re.search(r'^([ \t]*)id\s*\(?\s*"com\.google\.gms\.google-services"[^\n]*$', s, re.M)
+        if not m:
+            sys.exit('app/build.gradle mein google-services plugin line nahi mili (Crashlytics)')
+        ind = m.group(1)
+        line = f'{ind}id("{PLUGIN}")' if kts else f'{ind}id "{PLUGIN}"'
+        s = s[:m.end()] + '\n' + line + s[m.end():]
+    print('Crashlytics plugin laga diya')
+
 write(app_gradle, s)
 print(f'google-services plugin laga diya (package {app_id})')

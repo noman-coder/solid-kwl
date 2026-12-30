@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'screens/shell.dart';
 import 'screens/splash_screen.dart';
 import 'services/app_state.dart';
+import 'services/crash_report.dart';
 import 'services/net_fix.dart';
 import 'services/usage_tracker.dart';
 import 'services/push.dart';
@@ -24,9 +25,11 @@ Future<void> main() async {
     FlutterError.onError = (details) {
       FlutterError.presentError(details);
       debugPrint('FlutterError: ${details.exceptionAsString()}');
+      CrashReport.flutter(details);
     };
     PlatformDispatcher.instance.onError = (error, stack) {
       debugPrint('Uncaught: $error');
+      CrashReport.error(error, stack);
       return true; // handled - the app will not close
     };
     ErrorWidget.builder = (details) => kDebugMode ? ErrorWidget(details.exception) : const CrashView();
@@ -35,7 +38,10 @@ Future<void> main() async {
     unawaited(state.init()); // read the token / saved customer (the splash is shown until then)
     runApp(CustomerApp(state: state));
     UsageTracker.instance.start(); // usage time: sirf jab app screen par ho
-  }, (error, stack) => debugPrint('Zone error: $error'));
+  }, (error, stack) {
+    debugPrint('Zone error: $error');
+    CrashReport.error(error, stack);
+  });
 }
 
 class CustomerApp extends StatelessWidget {
