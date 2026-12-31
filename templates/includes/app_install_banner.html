@@ -1,0 +1,92 @@
+<!-- Play Store app promo (shop + login page) -->
+<style>
+    .kc-appbar { display: none; position: fixed; left: 10px; right: 10px; z-index: 1045;
+        bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 420px; margin: 0 auto;
+        background: #fff; color: #111827; border: 1px solid #e5e7eb; border-radius: 16px;
+        box-shadow: 0 10px 34px rgba(15, 23, 42, .22); padding: 12px 14px 8px; text-align: center; }
+    .kc-appbar.show { display: block; }
+    .kc-appbar p { margin: 0; padding: 0 26px; font-size: 14px; font-weight: 600; line-height: 1.4; }
+    .kc-appbar a { display: inline-block; line-height: 0; }
+    .kc-appbar img { height: 58px; width: auto; }
+    .kc-appbar .kc-fallback { display: inline-block; line-height: 1.4; margin: 10px 0 6px; padding: 9px 18px;
+        border-radius: 8px; background: #000; color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; }
+    .kc-appbar button { position: absolute; top: 4px; right: 6px; width: 34px; height: 34px; border: 0;
+        background: none; color: #6b7280; font-size: 24px; line-height: 1; cursor: pointer; }
+    /* WhatsApp / chat ke gol button banner ke neeche na chhupen */
+    html.kc-appbar-open .wa-float, html.kc-appbar-open .chat-toggle-btn { bottom: var(--kc-float-bottom) !important; }
+    @media (min-width: 992px) {
+        .kc-appbar { left: 20px; right: auto; width: 360px; margin: 0; }
+    }
+    @media print { .kc-appbar { display: none !important; } }
+</style>
+
+<div class="kc-appbar" id="kcAppBar" role="complementary" aria-label="Get the Android app">
+    <button type="button" id="kcAppBarClose" aria-label="Close">&times;</button>
+    <p>For better experience install Khanewal Connect Store from Google Play Store</p>
+    <a id="kcAppBarLink" href="https://play.google.com/store/apps/details?id=com.khanewal.customer.app"
+       target="_blank" rel="noopener">
+        <img alt="Get it on Google Play"
+             data-src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png">
+    </a>
+</div>
+
+<script>
+(function () {
+    var bar = document.getElementById('kcAppBar');
+    var KEY = 'kcAppBarClosedAt';
+    var DAYS = 3;                       // band karne ke baad itne din tak dobara nahi
+
+    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || window.navigator.standalone === true
+        || document.referrer.indexOf('android-app://') === 0;          // pehle se app/PWA mein hai
+    var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent)
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);   // iOS app abhi nahi
+    var framed = window.self !== window.top;                            // kisi app/site ke andar
+    if (standalone || isIos || framed) return;
+
+    try {
+        var closedAt = parseInt(localStorage.getItem(KEY), 10);
+        if (closedAt && Date.now() - closedAt < DAYS * 86400000) return;
+    } catch (e) {}
+
+    var img = bar.querySelector('img');
+    img.onerror = function () {          // badge load na ho to saada button
+        var link = document.getElementById('kcAppBarLink');
+        link.textContent = 'Get it on Google Play';
+        link.className = 'kc-fallback';
+    };
+    img.src = img.getAttribute('data-src');
+
+    var space = document.createElement('div');       // page ka aakhri hissa banner ke peechhe na rahe
+
+    // neeche pehle se koi bar ho (bottom nav / license notice) to banner us ke upar
+    function place() {
+        if (!bar.classList.contains('show')) return;
+        var under = 0;
+        var fixed = document.querySelectorAll('.app-bottom-nav, body > div[style*="z-index:99999"]');
+        for (var i = 0; i < fixed.length; i++) under = Math.max(under, fixed[i].offsetHeight);
+        bar.style.bottom = (under + 10) + 'px';
+        var wide = window.innerWidth >= 992;            // bari screen par banner left mein hai
+        document.documentElement.style.setProperty('--kc-float-bottom',
+            (under + 16 + (wide ? 0 : bar.offsetHeight + 10)) + 'px');
+        space.style.height = (bar.offsetHeight + 16) + 'px';
+    }
+    function start() {                                  // nav page ke aakhir mein aati hai, is liye baad mein
+        bar.classList.add('show');
+        document.body.appendChild(space);
+        document.documentElement.classList.add('kc-appbar-open');
+        place();
+        window.addEventListener('resize', place);
+        window.addEventListener('load', place);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+
+    document.getElementById('kcAppBarClose').addEventListener('click', function () {
+        bar.classList.remove('show');
+        space.remove();
+        document.documentElement.classList.remove('kc-appbar-open');
+        try { localStorage.setItem(KEY, Date.now()); } catch (e) {}
+    });
+})();
+</script>
