@@ -75,6 +75,6 @@ class StoreQrTests(TestCase):
         self.assertEqual(len(set(names)), 2)
         self.assertContains(self.client.get(reverse('admin:app_vendorprofile_changelist')), url)
 
-    def test_phone_and_font(self):
-        self.assertEqual(store_qr.local_phone('+92 300 1234567'), '03001234567')
+    def test_number_and_font(self):
+        self.assertEqual(store_qr.ORDER_WHATSAPP, '+92 308 4541241')
         self.assertTrue(os.path.exists(store_qr.URDU_FONT))
