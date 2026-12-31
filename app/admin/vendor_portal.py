@@ -1,11 +1,16 @@
 """Admin: vendor portal (vendor accounts + vendor product approvals)."""
+import tempfile
+import zipfile
+
 from ..models import *
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import get_object_or_404
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import path, reverse
 from django.utils.html import format_html
-from django.utils.timezone import now
+from django.utils.text import slugify
+from django.utils.timezone import localdate, now
 
 
 @admin.register(StoreCategory, site=admin.site)
@@ -43,7 +48,10 @@ class VendorProfileAdmin(admin.ModelAdmin):
     actions = ['approve_accounts', 'suspend_accounts', 'remove_location_verification']
 
     def get_urls(self):
-        extra = [path('<int:pk>/qr.png', self.admin_site.admin_view(self.qr_png), name='app_vendorprofile_qr')]
+        extra = [
+            path('qr-all.zip', self.admin_site.admin_view(self.qr_zip), name='app_vendorprofile_qr_zip'),
+            path('<int:pk>/qr.png', self.admin_site.admin_view(self.qr_png), name='app_vendorprofile_qr'),
+        ]
         return extra + super().get_urls()
 
     def qr_png(self, request, pk):
@@ -52,6 +60,26 @@ class VendorProfileAdmin(admin.ModelAdmin):
             raise PermissionDenied
         profile = get_object_or_404(VendorProfile, pk=pk, is_approved=True)
         return store_qr_response(profile, request.GET.get('download') == '1')
+
+    def qr_zip(self, request):
+        """Tamam approved stores ke QR posters ek ZIP mein."""
+        from ..customer import store_qr
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        stores = VendorProfile.objects.filter(is_approved=True).order_by('pk')
+        if not stores:
+            self.message_user(request, 'Abhi koi approved store nahi.', messages.WARNING)
+            return redirect('admin:app_vendorprofile_changelist')
+        tmp = tempfile.SpooledTemporaryFile(max_size=20 * 1024 * 1024)
+        with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_STORED) as z:   # PNG pehle se compressed hai
+            for profile in stores.iterator():
+                name = slugify(profile.business_name) or 'store'
+                z.writestr(f'{name}-{profile.pk}-qr.png', store_qr.poster_png(profile))
+        tmp.seek(0)
+        resp = FileResponse(tmp, as_attachment=True, filename=f'store-qr-{localdate():%Y-%m-%d}.zip',
+                            content_type='application/zip')
+        resp['Cache-Control'] = 'private, no-store'
+        return resp
 
     @admin.display(description='QR')
     def qr_code(self, obj):

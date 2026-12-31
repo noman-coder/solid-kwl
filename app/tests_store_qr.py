@@ -2,6 +2,8 @@
 Tests for the store QR poster.   Run:  python manage.py test app.tests_store_qr -v 2
 """
 import io
+import os
+import zipfile
 from unittest import mock
 
 from django.contrib.auth.models import User
@@ -57,3 +59,22 @@ class StoreQrTests(TestCase):
         r = self.client.get(url)
         self.assertEqual((r.status_code, r['Content-Type']), (200, 'image/png'))
         self.assertContains(self.client.get(reverse('admin:app_vendorprofile_changelist')), url)
+
+    def test_admin_downloads_all_as_zip(self):
+        self._store(8, 'Same Name')
+        self._store(9, 'Same Name')
+        user, _ = self._store(10, 'Pending', approved=False)
+        url = reverse('admin:app_vendorprofile_qr_zip')
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(User.objects.create_superuser('boss2', 'c@x.com', 'Pass!12345'))
+        r = self.client.get(url)
+        self.assertEqual((r.status_code, r['Content-Type']), (200, 'application/zip'))
+        names = zipfile.ZipFile(io.BytesIO(b''.join(r.streaming_content))).namelist()
+        self.assertEqual(len(names), 2)
+        self.assertEqual(len(set(names)), 2)
+        self.assertContains(self.client.get(reverse('admin:app_vendorprofile_changelist')), url)
+
+    def test_phone_and_font(self):
+        self.assertEqual(store_qr.local_phone('+92 300 1234567'), '03001234567')
+        self.assertTrue(os.path.exists(store_qr.URDU_FONT))
