@@ -34,12 +34,19 @@ done
 gh release upload "$tag" "$out"/* --repo "$repo" --clobber
 echo "Upload ho gaya: $repo -> release '$tag' (version $version)"
 
-# notification ke liye download link (scripts/notify.sh)
+# notification ke liye download links (scripts/notify.sh)
 if [ -n "${GITHUB_ENV:-}" ]; then
+  base="https://github.com/$repo/releases/download/$tag"
   for f in "$out"/*.apk; do
     [ -f "$f" ] || continue
     apk=$(basename "$f")
     echo "APK_NAME=$apk" >> "$GITHUB_ENV"
-    echo "RELEASE_URL=https://github.com/$repo/releases/download/$tag/$apk" >> "$GITHUB_ENV"
+    echo "RELEASE_URL=$base/$apk" >> "$GITHUB_ENV"
+  done
+  for f in "$out"/*.aab; do
+    [ -f "$f" ] || continue
+    aab=$(basename "$f")
+    echo "AAB_NAME=$aab" >> "$GITHUB_ENV"
+    echo "AAB_URL=$base/$aab" >> "$GITHUB_ENV"
   done
 fi
