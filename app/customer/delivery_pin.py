@@ -5,9 +5,16 @@ tab hi order "Delivered" hota hai. Admin app se on / off hota hai (shuru mein of
 PIN database mein save nahi hota: DJANGO_SECRET_KEY + order id se banta hai, is liye
 koi migration nahi. Rider / vendor ko PIN kisi API ya page par nahi bheja jata.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
+from django.db.models.signals import pre_delete, pre_save
+from django.dispatch import receiver
 from django.utils.crypto import constant_time_compare, salted_hmac
 
+from .. import admin_access, admin_guard
 from ..models import SystemSetting
 
 SETTING_KEY = 'delivery_pin_enabled'
@@ -21,12 +28,40 @@ def is_enabled():
     return SystemSetting.objects.filter(setting_key=SETTING_KEY, setting_value='true').exists()
 
 
+_allowed = ContextVar('delivery_pin_write', default=False)
+
+
+@contextmanager
+def _writing():
+    mark = _allowed.set(True)
+    try:
+        yield
+    finally:
+        _allowed.reset(mark)
+
+
+@receiver(pre_save, sender=SystemSetting)
+@receiver(pre_delete, sender=SystemSetting)
+def _only_main_admin(sender, instance, **kwargs):
+    """Web se (admin panel, module settings ...) ye line sirf main admin badal sakta hai."""
+    request = admin_guard._request.get()
+    if request is None or _allowed.get():      # deploy / shell, ya set_enabled()
+        return
+    keys = {instance.setting_key}
+    if instance.pk:                            # naam badal kar bachne ki koshish bhi band
+        keys.update(SystemSetting.objects.filter(pk=instance.pk).values_list('setting_key', flat=True))
+    if SETTING_KEY in keys and not admin_access.is_main(getattr(request, 'user', None)):
+        raise PermissionDenied('Delivery PIN sirf main admin badal sakta hai.')
+
+
 def set_enabled(on, user=None):
-    SystemSetting.objects.update_or_create(setting_key=SETTING_KEY, defaults={
+    """Sirf woh views bulayein jo ijazat pehle check kar chuke hon (main admin ya token)."""
+    with _writing():
+        SystemSetting.objects.update_or_create(setting_key=SETTING_KEY, defaults={
         'setting_value': 'true' if on else 'false',
         'description': 'Delivery PIN (rider / vendor ko customer ka code daalna zaroori)',
         'updated_by': user,
-    })
+        })
 
 
 def pin_for(order):

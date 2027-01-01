@@ -232,7 +232,7 @@ class _Home extends State<Home> with WidgetsBindingObserver {
       if (sees('banners')) (Icons.image, 'Banners', const BizPage('banners', 'Banners')),
       if (sees('delivery')) (Icons.local_shipping, 'Delivery', const BizPage('delivery', 'Delivery settings')),
       if (sees('security')) (Icons.security, 'Security logs', const SecurityPage()),
-      if (sees('delivery')) (Icons.pin, 'Delivery PIN', const DeliveryPinPage()),
+      if (me?['main'] == true) (Icons.pin, 'Delivery PIN', const DeliveryPinPage()),
       if (me?['main'] == true) (Icons.admin_panel_settings, 'Admins', const AdminsPage()),
     ];
     return Scaffold(

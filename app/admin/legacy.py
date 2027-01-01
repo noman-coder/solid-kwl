@@ -17,6 +17,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 from datetime import timedelta
 from openpyxl.styles import Font, Alignment
+from .. import admin_access
 from ..models import SystemSetting
 
 
@@ -469,6 +470,13 @@ class SystemSettingAdmin(admin.ModelAdmin):
         }),
     )
     
+    def get_queryset(self, request):
+        # Delivery PIN ki line sirf main admin ko nazar aati hai
+        qs = super().get_queryset(request)
+        if not admin_access.is_main(request.user):
+            qs = qs.exclude(setting_key='delivery_pin_enabled')
+        return qs
+
     def has_add_permission(self, request):
         # Only superuser can add new settings
         return request.user.is_superuser

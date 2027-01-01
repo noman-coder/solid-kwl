@@ -1,4 +1,5 @@
 import json
+import os
 from decimal import Decimal
 from unittest import mock
 
@@ -70,8 +71,14 @@ class DeliveryPinTests(TestCase):
         url = '/api/admin/delivery-pin/'
         self.assertEqual(self.client.get(url).status_code, 401)
         boss = User.objects.create_superuser('boss', 'b@x.com', 'Pass!12345')
+        other = User.objects.create_superuser('other', 'o@x.com', 'Pass!12345')
+        with mock.patch('app.customer.views_admin_push._user', return_value=other), \
+                mock.patch.dict(os.environ, {'MAIN_ADMIN_USERNAME': 'boss'}):
+            r = self.client.post(url, json.dumps({'enabled': True}), content_type='application/json')
+            self.assertEqual(r.status_code, 403)
+            self.assertFalse(delivery_pin.is_enabled())
         with mock.patch('app.customer.views_admin_push._user', return_value=boss), \
-                mock.patch('app.admin_access.can', return_value=True):
+                mock.patch.dict(os.environ, {'MAIN_ADMIN_USERNAME': 'boss'}):
             r = self.client.post(url, json.dumps({'enabled': True}), content_type='application/json')
             self.assertEqual(r.json(), {'enabled': True})
             self.assertTrue(delivery_pin.is_enabled())
@@ -148,3 +155,40 @@ class DeliveryPinTests(TestCase):
         self.assertEqual(r.status_code, 200, r.content)
         di = DeliveryInfo.objects.get(sale_order=self.order)
         self.assertEqual((di.status, di.cash_collected or 0), ('cancelled', 0))
+
+    def test_token_api(self):
+        url, token = '/api/system/delivery-pin/', 'a' * 64
+        self.assertEqual(self.client.post(url, {'state': 'on'}).status_code, 503)
+        with mock.patch.dict(os.environ, {'DELIVERY_PIN_TOKEN': token}):
+            self.assertEqual(self.client.post(url, {'state': 'on'}, HTTP_X_PIN_TOKEN='b' * 64).status_code, 403)
+            self.assertFalse(delivery_pin.is_enabled())
+            r = self.client.post(url, {'state': 'on'}, HTTP_X_PIN_TOKEN=token)
+            self.assertEqual(r.json(), {'ok': True, 'enabled': True})
+            r = self.client.post(url, {'state': 'off'}, HTTP_X_PIN_TOKEN=token)
+            self.assertEqual(r.json(), {'ok': True, 'enabled': False})
+            self.assertEqual(self.client.post(url, {'state': 'x'}, HTTP_X_PIN_TOKEN=token).status_code, 400)
+
+    def test_web_write_only_main_admin(self):
+        from django.core.exceptions import PermissionDenied
+        from django.test import RequestFactory
+        from app import admin_guard
+        from app.models import SystemSetting
+        delivery_pin.set_enabled(False)
+        boss = User.objects.create_superuser('boss', 'b@x.com', 'Pass!12345')
+        other = User.objects.create_superuser('other', 'o@x.com', 'Pass!12345')
+        row = SystemSetting.objects.get(setting_key=delivery_pin.SETTING_KEY)
+        request = RequestFactory().post('/admin/')
+        request.user = other
+        mark = admin_guard._request.set(request)
+        try:
+            with mock.patch.dict(os.environ, {'MAIN_ADMIN_USERNAME': 'boss'}):
+                row.setting_value = 'true'
+                self.assertRaises(PermissionDenied, row.save)
+                row.setting_key = 'renamed'
+                self.assertRaises(PermissionDenied, row.save)
+                row.setting_key = delivery_pin.SETTING_KEY
+                request.user = boss
+                row.save()
+        finally:
+            admin_guard._request.reset(mark)
+        self.assertTrue(delivery_pin.is_enabled())

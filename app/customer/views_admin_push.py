@@ -121,10 +121,12 @@ def _order_json(o):
 
 @csrf_exempt
 def delivery_pin_setting(request):
-    """GET: on hai ya off. POST {enabled: true/false}: badlein ('delivery' permission)."""
-    user, denied = _gate(request, 'delivery')
-    if denied:
-        return denied
+    """GET: on hai ya off. POST {enabled: true/false}: badlein. Sirf main admin."""
+    user = _user(request)
+    if not user:
+        return JsonResponse({'error': 'Dobara login karein'}, status=401)
+    if not admin_access.is_main(user):
+        return JsonResponse({'error': 'Ye setting sirf main admin ke liye hai'}, status=403)
     if request.method == 'POST':
         value = _body(request).get('enabled')
         if not isinstance(value, bool):
