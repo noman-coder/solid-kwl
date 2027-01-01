@@ -50,7 +50,7 @@ def customer_pin(order):
 def notify_line(order):
     if not required(order):
         return ''
-    return f'\nDelivery PIN: {pin_for(order)} (saman lene ke baad hi batayein)'
+    return f'\nDelivery PIN: {pin_for(order)} (share it only after you receive your items)'
 
 
 def verify(order, entered):

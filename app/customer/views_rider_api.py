@@ -291,8 +291,8 @@ def api_order_action(request, rider, pk, action):
                 di.save()
                 _track(order, 'out_for_delivery', 'Out for Delivery',
                        f'Rider {rider.name} ne {shop} se maal le liya.', user, rider)
-                store_orders._notify(cust, f'🛵 Order #{order.order_no} raaste mein hai',
-                                     f'Rider {rider.name} ({rider.phone}) aap ka order le kar nikal chuka hai.'
+                store_orders._notify(cust, f'🛵 Order #{order.order_no} is on the way',
+                                     f'Rider {rider.name} ({rider.phone}) has picked up your order and is on the way.'
                                      + delivery_pin.notify_line(order),
                                      f'/shop/order/{order.id}/', 'info')
                 msg = f'Order #{order.order_no}: maal le liya. Ab customer ke paas jayein.'

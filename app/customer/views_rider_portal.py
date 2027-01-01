@@ -179,8 +179,8 @@ def _assign(order, di, rider, user):
     di.save()
     _track(order, 'rider_assigned', 'Rider Assigned', f'Rider: {rider.name} ({rider.phone})', user, rider)
     store_orders._notify(store_orders._customer_user(order),
-                         f'🏍️ Order #{order.order_no}: rider mil gaya',
-                         f'Rider {rider.name} ({rider.phone}) aap ka order lene aa raha hai.',
+                         f'🏍️ Order #{order.order_no}: rider assigned',
+                         f'Rider {rider.name} ({rider.phone}) is on the way to pick up your order.',
                          f'/shop/order/{order.id}/', 'info')
     store_orders._notify(_vendor_user(order), f'🏍️ Order #{order.order_no}: rider {rider.name} aa raha hai',
                          f'{rider.name} ({rider.phone}) maal lene aa raha hai.',
@@ -361,8 +361,8 @@ def rider_order_action(request, pk, action):
                 di.save()
                 _track(order, 'out_for_delivery', 'Out for Delivery',
                        f'Rider {rider.name} ne {shop} se maal le liya.', request.user, rider)
-                store_orders._notify(cust, f'🛵 Order #{order.order_no} raaste mein hai',
-                                     f'Rider {rider.name} ({rider.phone}) aap ka order le kar nikal chuka hai.'
+                store_orders._notify(cust, f'🛵 Order #{order.order_no} is on the way',
+                                     f'Rider {rider.name} ({rider.phone}) has picked up your order and is on the way.'
                                      + delivery_pin.notify_line(order),
                                      f'/shop/order/{order.id}/', 'info')
                 messages.success(request, f'📦 Order #{order.order_no}: maal le liya. Ab customer ke paas jayein.')
