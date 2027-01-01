@@ -50,7 +50,7 @@ from ..models import (
     StockBatch, StoreCategory, Unit, Vendor, VendorProfile, Warehouse,
 )
 from ..models import RiderCashHandover
-from . import store_orders
+from . import delivery_pin, store_orders
 from .views_reviews import vendor_rating
 from .views_customer_auth import get_client_ip, is_valid_phone, normalize_phone, safe_login
 from .geo import max_accuracy_m, parse_coords
@@ -1026,6 +1026,7 @@ def vendor_orders(request):
             'wa_url': wa_url,
             'call_phone': phone,
             'is_cod': (o.payment_method or 'cod') == 'cod',
+            'pin_required': delivery_pin.required(o),
             'delivery': DeliveryInfo.objects.filter(sale_order=o).select_related('rider').first(),
         })
 
@@ -1075,6 +1076,7 @@ def vendor_order_action(request, pk, action):
                 order, action, user=request.user, prep_minutes=prep,
                 reason_code=request.POST.get('reason_code', ''),
                 reason_note=request.POST.get('reason_note', ''),
+                pin=request.POST.get('pin'),
             )
     except store_orders.OrderActionError as exc:
         messages.error(request, f'❌ {exc}')

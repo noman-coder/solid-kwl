@@ -16,7 +16,9 @@ class ApiException implements Exception {
 
   /// true = token ghalat / expire (dobara login chahiye). Ghalat password jaise 401 par false.
   final bool authExpired;
-  ApiException(this.message, this.status, {this.authExpired = false});
+  /// Server ka `code` (pin_required / pin_wrong / pin_locked), warna ''.
+  final String code;
+  ApiException(this.message, this.status, {this.authExpired = false, this.code = ''});
   @override
   String toString() => message;
 }
@@ -96,7 +98,8 @@ class Api {
       }
     }
     if (r.statusCode >= 400 || data['ok'] == false) {
-      throw ApiException((data['message'] ?? 'Error ${r.statusCode}').toString(), r.statusCode);
+      throw ApiException((data['message'] ?? 'Error ${r.statusCode}').toString(), r.statusCode,
+          code: (data['code'] ?? '').toString());
     }
     return data;
   }
@@ -152,8 +155,8 @@ class Api {
   }
 
   /// action: 'pickup' ya 'deliver'
-  static Future<String> action(int id, String action) async {
-    final d = await _req('POST', '/api/rider/orders/$id/$action/');
+  static Future<String> action(int id, String action, {String? pin}) async {
+    final d = await _req('POST', '/api/rider/orders/$id/$action/', body: {if (pin != null) 'pin': pin});
     return (d['message'] ?? 'Ho gaya').toString();
   }
 

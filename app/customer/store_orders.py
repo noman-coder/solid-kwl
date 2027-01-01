@@ -24,6 +24,8 @@ from decimal import Decimal
 
 from django.utils.timezone import now
 
+from . import delivery_pin
+
 logger = logging.getLogger(__name__)
 
 ZERO = Decimal('0.00')
@@ -447,7 +449,14 @@ def clean_reject_reason(code, note):
     return (f'{label}. {note}' if note else label)[:200]
 
 
-def apply_vendor_action(order, action, *, user, prep_minutes=None, reason_code='', reason_note=''):
+class DeliveryPinError(OrderActionError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def apply_vendor_action(order, action, *, user, prep_minutes=None, reason_code='', reason_note='',
+                        pin=None, skip_pin=False):
     """
     Apply the vendor's action. order must be inside select_for_update (transaction.atomic).
     Raises OrderActionError on failure.
@@ -458,6 +467,11 @@ def apply_vendor_action(order, action, *, user, prep_minutes=None, reason_code='
     if order.status not in allowed_from:
         raise OrderActionError(
             f'Order #{order.order_no} ab "{order.get_status_display()}" hai, ye action nahi ho sakta.')
+
+    if action == 'delivered' and not skip_pin:        # skip_pin sirf admin ke liye
+        problem = delivery_pin.verify(order, pin)
+        if problem:
+            raise DeliveryPinError(*problem)
 
     if action == 'reject':
         order.reject_reason = clean_reject_reason(reason_code, reason_note)
@@ -526,10 +540,10 @@ def after_vendor_action(order, action, user):
     if action == 'accept':
         eta = f'\nReady in about {order.prep_minutes} min.' if order.prep_minutes else ''
         _notify(cust_user, f'✅ Order #{order.order_no} accepted',
-                f'{shop} accepted your order.{eta}', link, 'success')
+                f'{shop} accepted your order.{eta}{delivery_pin.notify_line(order)}', link, 'success')
     elif action == 'ready':
         _notify(cust_user, f'📦 Order #{order.order_no} is ready',
-                f'Your items from {shop} are ready.', link, 'info')
+                f'Your items from {shop} are ready.{delivery_pin.notify_line(order)}', link, 'info')
     elif action == 'delivered':
         _notify(cust_user, f'🎉 Order #{order.order_no} delivered',
                 f'Your order from {shop} has arrived. Thank you!', link, 'success')

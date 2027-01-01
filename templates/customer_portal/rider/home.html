@@ -40,6 +40,8 @@
       {% else %}
         <form method="post" action="{% url 'rider_order_action' r.order.id 'deliver' %}" style="flex:1"
               onsubmit="return confirm('Order customer ko de diya{% if r.is_cod %} aur Rs. {{ r.total|floatformat:0 }} cash le liya{% endif %}?');">{% csrf_token %}
+          {% if r.pin_required %}<input name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"
+                 placeholder="Customer ka Delivery PIN" style="width:100%;padding:10px;margin-bottom:6px;border:1px solid #ccc;border-radius:8px;text-align:center">{% endif %}
           <button class="btn">🎉 Deliver ho gaya{% if r.is_cod %} / Cash liya{% endif %}</button></form>
       {% endif %}
     </div>

@@ -367,8 +367,10 @@ class Api {
     int? prepMinutes,
     String? reasonCode,
     String? reasonNote,
+    String? pin,
   }) async {
     final body = <String, dynamic>{
+      if (pin != null) 'pin': pin,
       if (prepMinutes != null) 'prep_minutes': prepMinutes,
       if (reasonCode != null) 'reason_code': reasonCode,
       if (reasonNote != null && reasonNote.trim().isNotEmpty) 'reason_note': reasonNote.trim(),

@@ -143,6 +143,7 @@ class _OrderList extends StatelessWidget {
   }
 
   Future<void> _deliver(BuildContext context, AppState st, RiderOrder o) async {
-    if (await confirmDeliver(context, o)) await st.deliver(o);
+    if (!await confirmDeliver(context, o)) return;
+    await st.deliver(o, (m) async => context.mounted ? askDeliveryPin(context, m) : null);
   }
 }

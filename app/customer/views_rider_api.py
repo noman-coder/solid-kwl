@@ -32,7 +32,7 @@ from django.views.decorators.http import require_http_methods
 
 from ..models import (DeliveryInfo, OrderReview, OrderTracking, RiderCashHandover, RiderProfile,
                       RiderPushToken, SaleOrder, Vendor, VendorProfile)
-from . import store_orders
+from . import delivery_pin, store_orders
 from .views_customer_auth import get_client_ip, normalize_phone
 from .views_rider_portal import (
     ACTIVE_STATUSES, LOGIN_LOCK_SECONDS, LOGIN_MAX_ATTEMPTS, MAX_ACTIVE_ORDERS, TRACK_STATUSES,
@@ -292,7 +292,8 @@ def api_order_action(request, rider, pk, action):
                 _track(order, 'out_for_delivery', 'Out for Delivery',
                        f'Rider {rider.name} ne {shop} se maal le liya.', user, rider)
                 store_orders._notify(cust, f'🛵 Order #{order.order_no} raaste mein hai',
-                                     f'Rider {rider.name} ({rider.phone}) aap ka order le kar nikal chuka hai.',
+                                     f'Rider {rider.name} ({rider.phone}) aap ka order le kar nikal chuka hai.'
+                                     + delivery_pin.notify_line(order),
                                      f'/shop/order/{order.id}/', 'info')
                 msg = f'Order #{order.order_no}: maal le liya. Ab customer ke paas jayein.'
             else:
@@ -307,7 +308,8 @@ def api_order_action(request, rider, pk, action):
                 di.delivery_notes = (f'COD cash rider ne liya: Rs. {total:,.0f}' if is_cod
                                      else 'Online payment - cash nahi liya')
                 di.save()
-                store_orders.apply_vendor_action(order, 'delivered', user=user)
+                store_orders.apply_vendor_action(order, 'delivered', user=user,
+                                                 pin=_data(request).get('pin'))
                 _track(order, 'delivered', 'Delivered',
                        f'Rider {rider.name} ne order deliver kar diya.', user, rider)
                 store_orders._notify(_vendor_user(order), f'🎉 Order #{order.order_no} deliver ho gaya',
@@ -317,6 +319,8 @@ def api_order_action(request, rider, pk, action):
                 msg = f'Order #{order.order_no} deliver ho gaya. Kamai: Rs. {rider.per_delivery_fee:,.0f}.'
                 if is_cod:
                     msg += f' Customer se Rs. {total:,.0f} cash liya.'
+    except store_orders.DeliveryPinError as exc:
+        return JsonResponse({'ok': False, 'code': exc.code, 'message': str(exc)}, status=409)
     except store_orders.OrderActionError as exc:
         return _err(str(exc), 409)
     return JsonResponse({'ok': True, 'message': msg})

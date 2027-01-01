@@ -67,6 +67,14 @@
     </div>
     {% endif %}
 
+    {% if delivery_pin %}
+    <div class="alert alert-warning text-center mb-3">
+        <div class="small">Delivery PIN</div>
+        <div class="fw-bold" style="font-size:2rem; letter-spacing:.35em">{{ delivery_pin }}</div>
+        <div class="small">Saman hath mein lene ke baad hi ye code rider ko batayein.</div>
+    </div>
+    {% endif %}
+
     {% if store_rejected %}
     <div class="card border-danger shadow-sm mb-4">
         <div class="card-body">

@@ -31,7 +31,7 @@ from ..models import (
     CompanyInfo, DeliveryInfo, OrderTracking, RiderCashHandover, RiderProfile, RiderSettlement, SaleOrder,
     VendorProfile, RiderLiveLocation, RiderLocationLog,
 )
-from . import store_orders
+from . import delivery_pin, store_orders
 from .views_reviews import rider_rating
 from .views_customer_auth import get_client_ip, is_valid_phone, normalize_phone, safe_login
 
@@ -141,6 +141,7 @@ def _card(di):
         'cust_phone': phone, 'wa_cust': f'https://wa.me/{digits}' if digits else '',
         'total': store_orders.order_payable_total(o),
         'is_cod': (o.payment_method or 'cod') == 'cod',
+        'pin_required': delivery_pin.required(o),
     }
 
 
@@ -361,7 +362,8 @@ def rider_order_action(request, pk, action):
                 _track(order, 'out_for_delivery', 'Out for Delivery',
                        f'Rider {rider.name} ne {shop} se maal le liya.', request.user, rider)
                 store_orders._notify(cust, f'🛵 Order #{order.order_no} raaste mein hai',
-                                     f'Rider {rider.name} ({rider.phone}) aap ka order le kar nikal chuka hai.',
+                                     f'Rider {rider.name} ({rider.phone}) aap ka order le kar nikal chuka hai.'
+                                     + delivery_pin.notify_line(order),
                                      f'/shop/order/{order.id}/', 'info')
                 messages.success(request, f'📦 Order #{order.order_no}: maal le liya. Ab customer ke paas jayein.')
             else:
@@ -376,7 +378,8 @@ def rider_order_action(request, pk, action):
                 di.delivery_notes = (f'COD cash rider ne liya: Rs. {total:,.0f}' if is_cod
                                      else 'Online payment - cash nahi liya')
                 di.save()
-                store_orders.apply_vendor_action(order, 'delivered', user=request.user)
+                store_orders.apply_vendor_action(order, 'delivered', user=request.user,
+                                                 pin=request.POST.get('pin'))
                 _track(order, 'delivered', 'Delivered',
                        f'Rider {rider.name} ne order deliver kar diya.', request.user, rider)
                 store_orders._notify(_vendor_user(order), f'🎉 Order #{order.order_no} deliver ho gaya',

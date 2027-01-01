@@ -20,3 +20,37 @@ Future<bool> confirmDeliver(BuildContext context, RiderOrder o) async {
   );
   return ok == true;
 }
+
+/// Customer se 4 hindson ka Delivery PIN. Cancel par null.
+Future<String?> askDeliveryPin(BuildContext context, String message) {
+  var pin = '';
+  return showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Delivery PIN'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(message),
+          TextField(
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            maxLength: 4,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 28, letterSpacing: 10),
+            onChanged: (v) => pin = v.trim(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            if (pin.length == 4) Navigator.pop(c, pin);
+          },
+          child: const Text('Deliver'),
+        ),
+      ],
+    ),
+  );
+}

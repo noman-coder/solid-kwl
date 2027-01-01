@@ -228,6 +228,8 @@ class OrderRider {
 
 /// The full details of one order.
 class OrderDetail {
+  /// Delivery PIN on ho aur order raaste mein ho to 4 hindse, warna ''.
+  final String deliveryPin;
   final int id;
   final String orderNo;
   final String status;
@@ -288,6 +290,7 @@ class OrderDetail {
     required this.rated,
     required this.canRate,
     this.chatUnread = 0,
+    this.deliveryPin = '',
   });
 
   factory OrderDetail.fromJson(Map<String, dynamic> j) {
@@ -322,6 +325,7 @@ class OrderDetail {
       rated: toB(j['rated']),
       canRate: toB(j['can_rate']),
       chatUnread: toI(j['chat_unread']),
+      deliveryPin: s(j['delivery_pin']),
     );
   }
 

@@ -5,7 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 const String kAppName = String.fromEnvironment('APP_NAME', defaultValue: 'Vendor App');
 
 /// App ka version (pubspec.yaml ke version se milana).
-const String kAppVersion = '1.0.0 (19)';
+const String kAppVersion = '1.0.1 (21)';
 
 /// List ki chhoti tasveer: server `thumb` (Phase V17) de to wohi, warna poori `image`; dono na hon to null.
 String? pickImage(Map<String, dynamic> m) {

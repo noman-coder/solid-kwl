@@ -162,6 +162,8 @@
                 <form method="post" action="{% url 'vendor_order_action' o.id 'delivered' %}" style="display:inline;"
                       onsubmit="return confirm('Kya order customer tak pahunch gaya{% if row.is_cod %} aur cash (Rs. {{ row.total|floatformat:0 }}) mil gaya{% endif %}?');">
                     {% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}">
+                    {% if row.pin_required %}<input name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"
+                           placeholder="Delivery PIN" class="form-control d-inline-block" style="width:130px;">{% endif %}
                     <button type="submit" class="vo-btn vo-accept">🎉 Deliver ho gaya (khud){% if row.is_cod %} / Cash mil gaya{% endif %}</button>
                 </form>
                 {% endif %}

@@ -1472,6 +1472,7 @@ urlpatterns += [
     path('api/admin/biz/<str:section>/<int:pk>/<str:action>/', views_admin_biz.biz),
     path('api/admin/more/<str:section>/', views_admin_more.more),
     path('api/admin/more/<str:section>/<int:pk>/<str:action>/', views_admin_more.more),
+    path('api/admin/delivery-pin/', views_admin_push.delivery_pin_setting),
     path('api/admin/riders/', views_admin_push.riders),
     path('api/admin/riders/<str:kind>/<int:pk>/<str:action>/', views_admin_push.riders),
     path('api/admin/approvals/', views_admin_push.approvals),

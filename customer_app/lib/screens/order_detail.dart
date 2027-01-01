@@ -337,6 +337,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
           children: [
             _statusCard(d),
+            if (d.deliveryPin.isNotEmpty) _pinCard(d.deliveryPin),
             const SizedBox(height: 12),
             _helpRow(d),
             const SizedBox(height: 12),
@@ -395,6 +396,21 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ),
     );
   }
+
+  Widget _pinCard(String pin) => Card(
+        color: const Color(0xFFFFF4D6),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            children: [
+              const Text('Delivery PIN', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.black87)),
+              Text(pin, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 10, color: Colors.black)),
+              const Text('Share this code only after you receive your items.',
+                  textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
+            ],
+          ),
+        ),
+      );
 
   /// Live map (when the rider is on the way) and support chat buttons.
   Widget _helpRow(OrderDetail d) {

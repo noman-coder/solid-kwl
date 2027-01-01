@@ -1,7 +1,7 @@
 name: kconn_rider
 description: 88 Riders - Khanewal Connect rider app
 publish_to: 'none'
-version: 1.7.0+8
+version: 1.7.1+9
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

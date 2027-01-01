@@ -704,9 +704,10 @@ def api_order_action(request, profile, pk, action):
             prep = _parse_prep(d.get('prep_minutes')) if action == 'accept' else None
             store_orders.apply_vendor_action(
                 order, action, user=profile.user, prep_minutes=prep,
-                reason_code=str(d.get('reason_code') or ''), reason_note=str(d.get('reason_note') or ''))
+                reason_code=str(d.get('reason_code') or ''), reason_note=str(d.get('reason_note') or ''),
+                pin=d.get('pin'))
     except store_orders.OrderActionError as exc:
-        out = {'ok': False, 'error': str(exc), 'message': str(exc), 'code': 'conflict'}
+        out = {'ok': False, 'error': str(exc), 'message': str(exc), 'code': getattr(exc, 'code', 'conflict')}
         fresh = (SaleOrder.objects.filter(pk=pk, vendor=profile.vendor)
                  .select_related('customer', 'delivery_info__rider').prefetch_related('items__product').first())
         if fresh is not None:
@@ -954,7 +955,7 @@ def api_assign_rider(request, profile, pk):
                                  f'{store_orders.store_name(order.vendor_id)} se maal uthana hai.',
                                  '/shop/rider/', 'info')
     except store_orders.OrderActionError as exc:
-        out = {'ok': False, 'error': str(exc), 'message': str(exc), 'code': 'conflict'}
+        out = {'ok': False, 'error': str(exc), 'message': str(exc), 'code': getattr(exc, 'code', 'conflict')}
         fresh = _fresh_order(pk, profile.vendor)
         if fresh is not None:
             out['order'] = _detail_json(profile, fresh)

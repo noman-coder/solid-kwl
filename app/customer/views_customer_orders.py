@@ -33,7 +33,7 @@ from django.db import transaction
 from django.http import JsonResponse
 
 from ..models import ChatMessage, CustomerAddress, DeliveryInfo, OrderReview, SaleOrder
-from . import store_orders
+from . import delivery_pin, store_orders
 from .payment_options import get_payment_options
 from .views_customer_api import _data, _err, _media_url, _s, customer_api
 from .views_customer_cart import MAX_LINES, ZERO, _int, _is_open, _item_for, _load_products, _locked_cart, _save, _stock_of
@@ -362,6 +362,7 @@ def _detail(order):
         'addresses': ([_address_json(a) for a in CustomerAddress.objects.filter(customer_id=order.customer_id)
                        .order_by('-is_default', '-created_at')[:20]] if can_edit_address else []),
         'can_reorder': bool(items),
+        'delivery_pin': delivery_pin.customer_pin(order),
         'rejected': rejected,
         'reject_reason': (order.reject_reason or '') if rejected else '',
         'refund_note': store_orders.refund_note(order) if rejected else '',

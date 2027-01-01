@@ -223,8 +223,20 @@ class AppState extends ChangeNotifier {
   Future<bool> accept(RiderOrder o) => run(() => Api.accept(o.id));
   Future<bool> pickup(RiderOrder o) => run(() => Api.action(o.id, 'pickup'));
 
-  Future<bool> deliver(RiderOrder o) async {
-    final ok = await run(() => Api.action(o.id, 'deliver'));
+  /// [askPin]: Delivery PIN on ho to server maangta hai; dialog dikha kar dobara bhejte hain.
+  Future<bool> deliver(RiderOrder o, Future<String?> Function(String message) askPin) async {
+    final ok = await run(() async {
+      String? pin;
+      while (true) {
+        try {
+          return await Api.action(o.id, 'deliver', pin: pin);
+        } on ApiException catch (e) {
+          if (e.code != 'pin_required' && e.code != 'pin_wrong') rethrow;
+          pin = await askPin(e.message);
+          if (pin == null) rethrow;
+        }
+      }
+    });
     if (ok) {
       historyVersion++;
       notifyListeners();

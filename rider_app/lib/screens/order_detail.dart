@@ -271,7 +271,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Future<void> _deliver() async {
     final st = AppScope.of(context);
     if (!await confirmDeliver(context, _order!)) return;
-    final ok = await st.deliver(_order!);
+    final ok = await st.deliver(_order!, (m) async => mounted ? askDeliveryPin(context, m) : null);
     if (ok && mounted) await _load();
   }
 }

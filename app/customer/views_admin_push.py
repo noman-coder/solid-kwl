@@ -16,7 +16,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .. import admin_access
 from ..admin_push_signals import alert_feature, find_order, order_details
 from ..models import AdminNotification, AdminPushToken, DeliveryInfo, LoginAttempt, Product, RiderProfile, SaleOrder, VendorProfile
-from . import rider_cash_service, store_orders
+from . import delivery_pin, rider_cash_service, store_orders
 from .views_rider_portal import TRACK_STATUSES, _assign, rider_balances
 from .views_customer_auth import get_client_ip
 
@@ -120,6 +120,20 @@ def _order_json(o):
 
 
 @csrf_exempt
+def delivery_pin_setting(request):
+    """GET: on hai ya off. POST {enabled: true/false}: badlein ('delivery' permission)."""
+    user, denied = _gate(request, 'delivery')
+    if denied:
+        return denied
+    if request.method == 'POST':
+        value = _body(request).get('enabled')
+        if not isinstance(value, bool):
+            return JsonResponse({'error': 'enabled true ya false bhejein'}, status=400)
+        delivery_pin.set_enabled(value, user)
+    return JsonResponse({'enabled': delivery_pin.is_enabled()})
+
+
+@csrf_exempt
 def order(request, pk, action=''):
     user, denied = _gate(request, 'orders')
     if denied:
@@ -143,8 +157,7 @@ def order(request, pk, action=''):
             return JsonResponse({'error': 'Yeh action nahi ho sakta'}, status=400)
         try:
             store_orders.apply_vendor_action(o, action, user=user, reason_code='other',
-                                             reason_note=str(_body(request).get('reason', '')))
-            store_orders.after_vendor_action(o, action, user)
+                                             reason_note=str(_body(request).get('reason', '')), skip_pin=True)
         except store_orders.OrderActionError as e:
             return JsonResponse({'error': str(e)}, status=400)
         o.refresh_from_db()

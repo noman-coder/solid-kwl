@@ -58,7 +58,7 @@ from .payment_options import get_payment_options, clean_payment_method
 from .checkout_cart import get_checkout_cart
 from ..decorators import customer_login_required
 from ..security.security_utils import safe_error
-from . import store_orders
+from . import delivery_pin, store_orders
 from .whatsapp_link import (
     build_whatsapp_link, whatsapp_number, product_order_text, cart_order_text,
 )
@@ -2136,6 +2136,7 @@ def order_detail_customer(request, order_id):
         'review_rider': rider_di.rider if (rider_di and rider_di.status == 'delivered') else None,
         'rider_di': rider_di,
         'show_live': bool(rider_di and rider_di.status in ('picked_up', 'in_transit')),
+        'delivery_pin': delivery_pin.customer_pin(order),
     }
     return render(request, 'customer_portal/order_detail.html', context)
 

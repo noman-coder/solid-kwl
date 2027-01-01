@@ -341,6 +341,7 @@ class AppState extends ChangeNotifier {
     int? prepMinutes,
     String? reasonCode,
     String? reasonNote,
+    Future<String?> Function(String message)? askPin,
   }) async {
     if (orderBusy.contains(o.id)) return null;
     orderBusy.add(o.id);
@@ -348,8 +349,20 @@ class AppState extends ChangeNotifier {
     String? next;
     var recheck = false;
     try {
-      final r = await Api.orderAction(o.id, action,
-          prepMinutes: prepMinutes, reasonCode: reasonCode, reasonNote: reasonNote);
+      // Delivery PIN on ho to server maangta hai; dialog dikha kar dobara bhejte hain
+      String? pin;
+      late final OrderActionResult r;
+      while (true) {
+        try {
+          r = await Api.orderAction(o.id, action,
+              prepMinutes: prepMinutes, reasonCode: reasonCode, reasonNote: reasonNote, pin: pin);
+          break;
+        } on ApiException catch (e) {
+          if (askPin == null || (e.code != 'pin_required' && e.code != 'pin_wrong')) rethrow;
+          pin = await askPin(e.message);
+          if (pin == null) rethrow;
+        }
+      }
       if (_disposed) return null;
       final src = orderList(o.tab);
       final idx = src.orders.indexWhere((e) => e.id == o.id);
