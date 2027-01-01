@@ -88,7 +88,14 @@ jobs:
       - name: APK ka naam
         run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Customer-App.apk
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: customer-apk
-          path: customer_app/build/app/outputs/flutter-apk/Customer-App.apk
+      - name: Private release mein upload
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_REPO: ${{ vars.RELEASE_REPO }}
+        run: bash "$GITHUB_WORKSPACE/scripts/publish_release.sh" Customer-App customer_app "customer_app/build/app/outputs/flutter-apk/Customer-App.apk"
+
+      - name: ntfy notification
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: bash "$GITHUB_WORKSPACE/scripts/notify.sh" "Customer App" "${{ job.status }}"

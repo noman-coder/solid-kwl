@@ -44,7 +44,15 @@ jobs:
           printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KSP" "$KA" "$KP" > android/key.properties
       - run: flutter pub get
       - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: admin-apk
-          path: admin_app/build/app/outputs/flutter-apk/app-release.apk
+      - run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Admin-App.apk
+      - name: Private release mein upload
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_REPO: ${{ vars.RELEASE_REPO }}
+        run: bash "$GITHUB_WORKSPACE/scripts/publish_release.sh" Admin-App admin_app "admin_app/build/app/outputs/flutter-apk/Admin-App.apk"
+
+      - name: ntfy notification
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: bash "$GITHUB_WORKSPACE/scripts/notify.sh" "Admin App" "${{ job.status }}"

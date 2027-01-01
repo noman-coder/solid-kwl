@@ -905,3 +905,9 @@ jobs:
 
           # 3) Final DB snapshot to Drive (main + _old copy if 5h passed)
           bash "$HELPER_DIR/snapshot.sh" final
+
+      - name: ntfy notification
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: bash "$GITHUB_WORKSPACE/scripts/notify.sh" "Server" "${{ job.status }}"

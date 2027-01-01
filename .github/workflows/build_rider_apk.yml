@@ -73,7 +73,14 @@ jobs:
       - name: APK ka naam
         run: cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/88-Riders.apk"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: 88-riders-apk
-          path: rider_app/build/app/outputs/flutter-apk/88-Riders.apk
+      - name: Private release mein upload
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_REPO: ${{ vars.RELEASE_REPO }}
+        run: bash "$GITHUB_WORKSPACE/scripts/publish_release.sh" 88-Riders rider_app "rider_app/build/app/outputs/flutter-apk/88-Riders.apk"
+
+      - name: ntfy notification
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: bash "$GITHUB_WORKSPACE/scripts/notify.sh" "88 Riders" "${{ job.status }}"

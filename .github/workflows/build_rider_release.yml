@@ -123,9 +123,14 @@ jobs:
         if: always()
         run: rm -f android/app/release.jks android/key.properties
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rider-release
-          path: |
-            rider_app/dist/88-Riders-release.aab
-            rider_app/dist/88-Riders-release.apk
+      - name: Private release mein upload
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_REPO: ${{ vars.RELEASE_REPO }}
+        run: bash "$GITHUB_WORKSPACE/scripts/publish_release.sh" 88-Riders rider_app "rider_app/dist/88-Riders-release.aab" "rider_app/dist/88-Riders-release.apk"
+
+      - name: ntfy notification
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: bash "$GITHUB_WORKSPACE/scripts/notify.sh" "88 Riders (release)" "${{ job.status }}"
