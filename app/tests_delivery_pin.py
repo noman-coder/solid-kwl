@@ -110,3 +110,15 @@ class DeliveryPinTests(TestCase):
         from django.template.loader import get_template
         for name in ('order_detail', 'rider/home', 'vendor/orders'):
             get_template(f'customer_portal/{name}.html')
+
+    def test_customer_app_notification_has_pin(self):
+        from app import customer_push
+        delivery_pin.set_enabled(True)
+        pin = delivery_pin.pin_for(self.order)
+        for event in ('order_accepted', 'order_ready', 'order_on_the_way', 'order_delivered'):
+            cache.clear()
+            with mock.patch.object(customer_push, 'notify_customer') as send, \
+                    self.captureOnCommitCallbacks(execute=True):
+                customer_push.notify_order_event(self.order.pk, event)
+            body = send.call_args[0][2]
+            self.assertEqual(pin in body, event != 'order_delivered', body)

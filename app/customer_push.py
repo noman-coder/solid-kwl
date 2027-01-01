@@ -239,6 +239,14 @@ def _messages(event, order, store, extra):
     return None
 
 
+def _pin_line(order, event):
+    """Delivery PIN on ho to in notifications ke sath PIN ki line."""
+    if event not in ('order_accepted', 'order_ready', 'order_on_the_way'):
+        return ''
+    from .customer import delivery_pin
+    return delivery_pin.notify_line(order)
+
+
 def notify_order_event(order_id, event, *, dedupe_extra=''):
     """Push to the order's customer for this event (after commit, once per event).
 
@@ -271,6 +279,7 @@ def notify_order_event(order_id, event, *, dedupe_extra=''):
             if not msg:
                 return
             title, body = msg
+            body += _pin_line(order, event)
             notify_customer(
                 order.customer_id, title, body,
                 data={'type': event, 'order_id': order.pk, 'order_no': order.order_no},
