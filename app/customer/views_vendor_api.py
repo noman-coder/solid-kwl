@@ -572,7 +572,10 @@ def _order_delivery(o):
 
 def _order_allowed_actions(order):
     """Is waqt kaun se actions ho sakte hain (web ke buttons jaisa: status `ACTIONS` ke `allowed_from` mein ho)."""
-    return [a for a, (allowed_from, _new) in store_orders.ACTIONS.items() if order.status in allowed_from]
+    actions = [a for a, (allowed_from, _new) in store_orders.ACTIONS.items() if order.status in allowed_from]
+    if 'delivered' in actions and store_orders.active_rider_delivery(order):
+        actions.remove('delivered')       # app mein button hi na aaye
+    return actions
 
 
 def _order_json(o):

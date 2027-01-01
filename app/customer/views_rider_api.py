@@ -283,6 +283,10 @@ def api_order_action(request, rider, pk, action):
             cust = store_orders._customer_user(order)
             shop = store_orders.store_name(order.vendor_id)
 
+            stale = store_orders.close_stale_delivery(order, di)
+            if stale:
+                return JsonResponse({'ok': True, 'message': stale})
+
             if action == 'pickup':
                 if di.status != 'assigned' or order.status != 'ready':
                     raise store_orders.OrderActionError('Ye order ab "maal lene" ke liye tayyar nahi.')

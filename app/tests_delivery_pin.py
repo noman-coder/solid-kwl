@@ -122,3 +122,29 @@ class DeliveryPinTests(TestCase):
                 customer_push.notify_order_event(self.order.pk, event)
             body = send.call_args[0][2]
             self.assertEqual(pin in body, event != 'order_delivered', body)
+
+    def _rider(self, status):
+        from app.models import DeliveryInfo, RiderProfile
+        rider = RiderProfile.objects.create(
+            user=User.objects.create_user('hold', 'h@x.com', 'Pass!12345'), name='R', phone='03110000001')
+        DeliveryInfo.objects.update_or_create(sale_order=self.order, defaults={'rider': rider, 'status': status})
+        return rider
+
+    def test_vendor_cannot_deliver_when_rider_has_order(self):
+        from app.customer.views_vendor_api import _order_allowed_actions
+        self.assertIn('delivered', _order_allowed_actions(self.order))
+        self._rider('picked_up')
+        self.assertNotIn('delivered', _order_allowed_actions(self.order))
+        with self.assertRaises(store_orders.OrderActionError):
+            self.deliver()
+        self.assertEqual(self.status(), 'ready')
+
+    def test_stuck_order_is_removed_from_rider(self):
+        from app.models import DeliveryInfo
+        rider = self._rider('picked_up')
+        SaleOrder.objects.filter(pk=self.order.pk).update(status='delivered')
+        with mock.patch('app.customer.views_rider_api._rider_from_request', return_value=rider):
+            r = self.client.post(f'/api/rider/orders/{self.order.pk}/deliver/', '{}', content_type='application/json')
+        self.assertEqual(r.status_code, 200, r.content)
+        di = DeliveryInfo.objects.get(sale_order=self.order)
+        self.assertEqual((di.status, di.cash_collected or 0), ('cancelled', 0))

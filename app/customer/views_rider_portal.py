@@ -353,6 +353,11 @@ def rider_order_action(request, pk, action):
             cust = store_orders._customer_user(order)
             shop = store_orders.store_name(order.vendor_id)
 
+            stale = store_orders.close_stale_delivery(order, di)
+            if stale:
+                messages.warning(request, stale)
+                return redirect('rider_home')
+
             if action == 'pickup':
                 if di.status != 'assigned' or order.status != 'ready':
                     raise store_orders.OrderActionError('Ye order ab "maal lene" ke liye tayyar nahi.')

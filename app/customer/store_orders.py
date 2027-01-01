@@ -455,6 +455,28 @@ class DeliveryPinError(OrderActionError):
         self.code = code
 
 
+RIDER_ACTIVE = ('assigned', 'picked_up', 'in_transit')
+
+
+def active_rider_delivery(order):
+    """Order par lagi hui rider ki chalti delivery, warna None."""
+    from ..models import DeliveryInfo
+    return (DeliveryInfo.objects.select_related('rider')
+            .filter(sale_order=order, rider__isnull=False, status__in=RIDER_ACTIVE).first())
+
+
+def close_stale_delivery(order, di):
+    """Order pehle hi Delivered ho chuka magar rider ki list mein phansa hai: list se hata do.
+    Kamai / cash khud nahi likhte (pata nahi saman kis ne pohanchaya). Wapas: rider ko message, warna ''."""
+    if order.status not in ('delivered', 'invoiced') or di.status not in RIDER_ACTIVE:
+        return ''
+    di.status = 'cancelled'
+    di.delivery_notes = 'Order rider ke baghair Delivered mark hua; kamai / cash admin check kare.'
+    di.save()
+    return (f'Order #{order.order_no} pehle hi Delivered mark ho chuka hai, aap ki list se hata diya. '
+            'Kamai ya cash ke liye admin se baat karein.')
+
+
 def apply_vendor_action(order, action, *, user, prep_minutes=None, reason_code='', reason_note='',
                         pin=None, skip_pin=False):
     """
@@ -469,6 +491,10 @@ def apply_vendor_action(order, action, *, user, prep_minutes=None, reason_code='
             f'Order #{order.order_no} ab "{order.get_status_display()}" hai, ye action nahi ho sakta.')
 
     if action == 'delivered' and not skip_pin:        # skip_pin sirf admin ke liye
+        # rider laga ho to vendor deliver nahi kar sakta (rider apni delivery pehle hi 'delivered' kar deta hai)
+        held = active_rider_delivery(order)
+        if held:
+            raise OrderActionError(f'Is order par rider {held.rider.name} hai. Ab rider hi deliver karega.')
         problem = delivery_pin.verify(order, pin)
         if problem:
             raise DeliveryPinError(*problem)
