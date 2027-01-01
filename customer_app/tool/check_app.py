@@ -203,8 +203,8 @@ if os.path.exists(wf):
         err('build_customer_apk.yml: APP_ID com.khanewal.customer.app missing')
     if 'GOOGLE_SERVICES_JSON_CUSTOMER' not in w:
         err('build_customer_apk.yml: GOOGLE_SERVICES_JSON_CUSTOMER secret missing')
-    if 'name: customer-apk' not in w:
-        err('build_customer_apk.yml: artifact customer-apk missing')
+    if 'publish_release.sh" Customer-App customer_app' not in w:
+        err('build_customer_apk.yml: private release upload step missing')
 # (CI checks out the repo, so the workflow is always there; skip when only customer_app was copied)
 
 # Phase C17: pubspec version and kAppVersion in utils.dart must match (Settings shows it)
