@@ -26,3 +26,9 @@ customer_app/build/
 customer_app/.dart_tool/
 customer_app/.flutter-plugins*
 customer_app/.packages
+
+django_cache/
+.env
+db.sqlite3
+license.key
+media/
