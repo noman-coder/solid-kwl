@@ -351,6 +351,13 @@ class Api {
   // ------------------------------------------------------------------
 
   /// Orders ka ek page. tab: new | active | done, q: order no / customer naam / phone.
+  // ---------------- parchi order
+  static Future<Map<String, dynamic>> parchiList() => _req('GET', '/api/vendor/parchi/');
+  static Future<void> parchiQuote(int id, List<Map<String, String>> items, String note) async =>
+      _req('POST', '/api/vendor/parchi/$id/quote/', body: {'items': items, 'note': note});
+  static Future<void> parchiReject(int id, String reason) async =>
+      _req('POST', '/api/vendor/parchi/$id/reject/', body: {'reason': reason});
+
   static Future<OrdersPage> orders(String tab, {int page = 1, String q = ''}) async {
     final params = <String, String>{'tab': tab, 'page': '$page'};
     final query = q.trim();

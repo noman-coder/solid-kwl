@@ -247,7 +247,7 @@ def check_stock_alert(product_id):
                 return
             from django.db.models import Sum
             from .models import Inventory, Product
-            p = (Product.objects.filter(pk=product_id, vendor__isnull=False)
+            p = (Product.objects.filter(pk=product_id, vendor__isnull=False).exclude(serial_no__startswith='PARCHI-')
                  .values('name', 'vendor_id', 'low_stock_threshold').first())
             if not p:
                 return

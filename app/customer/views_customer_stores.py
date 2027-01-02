@@ -278,6 +278,7 @@ def _detail_json(st, loc, area, profile, ratings_summary):
 @customer_api_optional(['GET'])
 def api_store_detail(request, profile, pk):
     """Full page of one store. 404 (JSON) if not approved / not found."""
+    from . import parchi
     store = (VendorProfile.objects.select_related('vendor', 'store_category')
              .filter(pk=pk, is_approved=True).first())
     if store is None:
@@ -331,4 +332,5 @@ def api_store_detail(request, profile, pk):
         'total': total,
         'has_more': start + DETAIL_PAGE_SIZE < total,
         'logged_in': profile is not None,
+        'parchi_vendor_id': store.vendor_id if parchi.is_enabled() else None,
     })

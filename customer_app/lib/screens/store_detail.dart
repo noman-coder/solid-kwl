@@ -18,6 +18,7 @@ import '../widgets/net_image.dart';
 import '../widgets/notice_card.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/store_product_tile.dart';
+import 'parchi_screen.dart';
 import 'product_detail.dart';
 import 'store_reviews_screen.dart';
 
@@ -303,6 +304,17 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
                 ),
               if (info.coupons.isNotEmpty)
                 SliverToBoxAdapter(child: _couponsStrip(info.coupons)),
+              if (d.parchiVendorId != null && info.card.isOpen)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.receipt_long_outlined),
+                      label: const Text('Send your shopping list (photo)'),
+                      onPressed: () => openParchi(context, vendorId: d.parchiVendorId, storeName: info.card.name),
+                    ),
+                  ),
+                ),
               if (d.menu.isNotEmpty)
                 SliverPersistentHeader(
                   pinned: true,

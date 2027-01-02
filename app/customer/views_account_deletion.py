@@ -154,6 +154,13 @@ def wipe_customer_account(user):
             CustomerOrder.objects.filter(customer=customer).update(
                 shipping_phone='', shipping_address='', billing_address=None)
 
+        def _parchi():
+            from ..models import ParchiOrder
+            rows = ParchiOrder.objects.filter(customer=customer)
+            for row in rows:
+                _drop_file(row.image)
+            rows.delete()
+
         def _push_tokens():
             from ..models import CustomerPushToken
             CustomerPushToken.objects.filter(customer=customer).delete()     # Customer row rehti hai: cascade nahi
@@ -163,6 +170,7 @@ def wipe_customer_account(user):
         _best_effort("OTP audit cleanup", _otp_audit)
         _best_effort("Recently viewed cleanup", _recent)
         _best_effort("Chat cleanup", _chat)
+        _best_effort("Parchi cleanup", _parchi)
         _best_effort("Customer order snapshot cleanup", _portal_orders)
 
         # Keep the Customer row (orders/ledger depend on it) but remove all personal data.

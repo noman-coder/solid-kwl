@@ -10,6 +10,7 @@ import 'alert_settings.dart';
 import 'coupons.dart';
 import 'help.dart';
 import 'offers.dart';
+import 'parchi.dart';
 import 'permissions_help.dart';
 import 'profile.dart';
 import 'reviews.dart';
@@ -90,6 +91,18 @@ class MoreScreen extends StatelessWidget {
                     fontSize: 12.5,
                     fontWeight: cashPending > 0 ? FontWeight.w700 : FontWeight.w400),
               ),
+              trailing: const Icon(Icons.chevron_right),
+            ),
+          ),
+          const SectionTitle('Orders'),
+          Card(
+            child: ListTile(
+              onTap: () => Navigator.of(context)
+                  .push<void>(MaterialPageRoute<void>(builder: (_) => const ParchiListScreen())),
+              leading: const Icon(Icons.receipt_long_outlined, color: kTeal),
+              title: const Text('Parchi orders', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text('Customer ki list ki photo: qeemat likhein',
+                  style: TextStyle(color: Colors.black54, fontSize: 12.5)),
               trailing: const Icon(Icons.chevron_right),
             ),
           ),

@@ -526,6 +526,8 @@ def auto_invoice_delivered(order, user):
         return None
     try:
         with transaction.atomic():
+            from . import parchi
+            parchi.stock_for_invoice(order)
             sale = Sale.objects.create(
                 warehouse=order.warehouse,
                 customer=order.customer,

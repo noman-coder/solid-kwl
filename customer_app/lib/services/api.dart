@@ -175,6 +175,7 @@ class Api {
     '/api/customer/forgot-password/',
     '/api/customer/reset-password/',
     '/api/customer/orders/place/',
+    '/api/customer/parchi/accept/',
   };
 
   /// Get a fresh nonce, get a token from Google, send both as headers. Empty map if anything fails (server decides).
@@ -266,6 +267,27 @@ class Api {
       );
     }
     return data;
+  }
+
+  // ------------------------------------------------------------------ parchi order
+  static Future<Map<String, dynamic>> parchiList() => _req('GET', '/api/customer/parchi/');
+  static Future<void> parchiCancel(int id) async => _req('POST', '/api/customer/parchi/cancel/', body: {'id': id});
+  static Future<void> parchiAccept(int id) async => _req('POST', '/api/customer/parchi/accept/', body: {'id': id});
+
+  static Future<void> parchiSend({required int vendorId, required String imagePath, String note = ''}) async {
+    final req = http.MultipartRequest('POST', _u('/api/customer/parchi/send/'))
+      ..headers['Accept'] = 'application/json'
+      ..fields['vendor_id'] = '$vendorId'
+      ..fields['note'] = note
+      ..files.add(await http.MultipartFile.fromPath('image', imagePath));
+    if (token != null) req.headers['Authorization'] = 'Bearer $token';
+    http.Response r;
+    try {
+      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 90)));
+    } catch (_) {
+      throw ApiException('Could not upload the photo. Please check your internet and try again.', 0, code: 'network');
+    }
+    _decode(r);
   }
 
   static Customer _customerOf(Map<String, dynamic> d) {

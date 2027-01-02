@@ -47,6 +47,7 @@ _MODULES = [
     "ai_bi.cso_tech",
     "trade.customer_portal",
     "trade.delivery",
+    "trade.parchi",
     "trade.rider_location",
     "trade.rider_cash",
     "trade.rider_push",

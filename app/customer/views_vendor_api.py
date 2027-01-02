@@ -444,7 +444,7 @@ def api_dashboard(request, profile):
     new_orders = by_status.get('pending', 0)
 
     # --- products
-    pc = dict(Product.objects.filter(vendor=vendor).order_by()
+    pc = dict(Product.objects.filter(vendor=vendor).exclude(serial_no__startswith='PARCHI-').order_by()
               .values_list('approval_status').annotate(n=Count('id')))
     products = {'approved': pc.get('approved', 0), 'pending': pc.get('pending', 0),
                 'rejected': pc.get('rejected', 0)}
@@ -993,7 +993,7 @@ def _product_qs(vendor):
     thr = Case(When(low_stock_threshold__isnull=True, then=Value(float(LOW_STOCK_DEFAULT))),
                When(low_stock_threshold=0, then=Value(float(LOW_STOCK_DEFAULT))),
                default=F('low_stock_threshold'), output_field=FloatField())
-    return (Product.objects.filter(vendor=vendor)
+    return (Product.objects.filter(vendor=vendor).exclude(serial_no__startswith='PARCHI-')
             .select_related('category', 'unit')
             .annotate(stk=stk, thr=thr))
 
@@ -1187,7 +1187,7 @@ def api_products_quick_update(request, profile):
         if pid in seen:
             continue
         seen.add(pid)
-        product = Product.objects.filter(pk=pid, vendor=vendor).first()
+        product = Product.objects.filter(pk=pid, vendor=vendor).exclude(serial_no__startswith='PARCHI-').first()
         if product is None:                        # doosre vendor ka / maujood nahi: chupchap error, leak nahi
             results.append({'id': pid, 'status': 'error', 'error': 'Ye product nahi mila.'})
             errors.append('Ye product nahi mila.')
@@ -1364,7 +1364,7 @@ def api_product_form_data(request, profile):
             pid = int(raw)
         except (TypeError, ValueError):
             pid = None
-        product = Product.objects.filter(pk=pid, vendor=profile.vendor).select_related('category').first() \
+        product = Product.objects.filter(pk=pid, vendor=profile.vendor).exclude(serial_no__startswith='PARCHI-').select_related('category').first() \
             if pid else None
         if product is None:
             return _err('Ye product nahi mila.', 404, code='not_found')
@@ -1468,7 +1468,7 @@ def api_product_edit(request, profile, pk):
     `request_key` (optional): retry / double tap par wohi tabdeeli (stock samet) dobara lagu nahi hoti (`duplicate`).
     """
     vendor = profile.vendor
-    product = Product.objects.filter(pk=pk, vendor=vendor).first()
+    product = Product.objects.filter(pk=pk, vendor=vendor).exclude(serial_no__startswith='PARCHI-').first()
     if product is None:
         return _err('Ye product nahi mila.', 404, code='not_found')
     d = _data(request)
@@ -1872,7 +1872,7 @@ def _profit_json(vendor, items, pct):
         covered += 1
         covered_sales += Decimal(total or 0)
         cost += Decimal(str(qty or 0)) * Decimal(rate)
-    prods = Product.objects.filter(vendor=vendor, approval_status='approved')
+    prods = Product.objects.filter(vendor=vendor, approval_status='approved').exclude(serial_no__startswith='PARCHI-')
     base = {'products_total': prods.count(),
             'products_with_rate': prods.filter(purchase_rate__isnull=False).count(),
             'items_covered': covered}
@@ -1890,7 +1890,7 @@ def _profit_json(vendor, items, pct):
 
 def _slow_products(vendor, sold):
     """Approved + active products jo kam bike (0 bikri walay pehle). sold = {product_id: qty}."""
-    rows = list(Product.objects.filter(vendor=vendor, approval_status='approved', is_active=True)
+    rows = list(Product.objects.filter(vendor=vendor, approval_status='approved', is_active=True).exclude(serial_no__startswith='PARCHI-')
                 .order_by().values_list('id', 'name'))
     rows.sort(key=lambda r: (float(sold.get(r[0]) or 0), r[1].lower()))
     return [{'product_id': pid, 'name': name, 'qty': _qty(sold.get(pid) or 0)}

@@ -17,6 +17,7 @@ import 'help_screen.dart';
 import 'login.dart';
 import 'notifications_screen.dart';
 import 'offers_screen.dart';
+import 'parchi_screen.dart';
 import 'otp.dart';
 import 'profile_screen.dart';
 import 'register.dart';
@@ -269,6 +270,13 @@ class _LoggedIn extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context)
                 .push<void>(MaterialPageRoute<void>(builder: (_) => const OffersScreen())),
+          ),
+          ListTile(
+            leading: const Icon(Icons.receipt_long_outlined, color: kOrange),
+            title: const Text('My list orders'),
+            subtitle: const Text('Shopping lists you sent as a photo'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openParchi(context),
           ),
           const _InboxTile(),
           ListTile(

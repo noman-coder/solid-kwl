@@ -425,6 +425,8 @@ def low_stock_signal(sender, instance, created, **kwargs):
     """When stock becomes low"""
     try:
         product = instance.product
+        if (product.serial_no or '').startswith('PARCHI-'):   # parchi ka chhupa product: stock alert nahi
+            return
         threshold = product.low_stock_threshold
         current_stock = instance.stock
         

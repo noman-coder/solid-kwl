@@ -474,7 +474,7 @@ class SystemSettingAdmin(admin.ModelAdmin):
         # Delivery PIN ki line sirf main admin ko nazar aati hai
         qs = super().get_queryset(request)
         if not admin_access.is_main(request.user):
-            qs = qs.exclude(setting_key='delivery_pin_enabled')
+            qs = qs.exclude(setting_key__in=('delivery_pin_enabled', 'parchi_order_enabled'))
         return qs
 
     def has_add_permission(self, request):

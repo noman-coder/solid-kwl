@@ -17,6 +17,7 @@ from .. import admin_access
 from ..admin_push_signals import alert_feature, find_order, order_details
 from ..models import AdminNotification, AdminPushToken, DeliveryInfo, LoginAttempt, Product, RiderProfile, SaleOrder, VendorProfile
 from . import delivery_pin, rider_cash_service, store_orders
+from . import parchi
 from .views_rider_portal import TRACK_STATUSES, _assign, rider_balances
 from .views_customer_auth import get_client_ip
 
@@ -133,6 +134,22 @@ def delivery_pin_setting(request):
             return JsonResponse({'error': 'enabled true ya false bhejein'}, status=400)
         delivery_pin.set_enabled(value, user)
     return JsonResponse({'enabled': delivery_pin.is_enabled()})
+
+
+@csrf_exempt
+def parchi_setting(request):
+    """GET: on hai ya off. POST {enabled: true/false}: badlein. Sirf main admin."""
+    user = _user(request)
+    if not user:
+        return JsonResponse({'error': 'Dobara login karein'}, status=401)
+    if not admin_access.is_main(user):
+        return JsonResponse({'error': 'Ye setting sirf main admin ke liye hai'}, status=403)
+    if request.method == 'POST':
+        value = _body(request).get('enabled')
+        if not isinstance(value, bool):
+            return JsonResponse({'error': 'enabled true ya false bhejein'}, status=400)
+        parchi.set_enabled(value, user)
+    return JsonResponse({'enabled': parchi.is_enabled()})
 
 
 @csrf_exempt

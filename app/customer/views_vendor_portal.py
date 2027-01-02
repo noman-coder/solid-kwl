@@ -462,7 +462,7 @@ def vendor_dashboard(request):
     vendor = profile.vendor
 
     products = list(
-        Product.objects.filter(vendor=vendor)
+        Product.objects.filter(vendor=vendor).exclude(serial_no__startswith='PARCHI-')
         .select_related('category')
         .annotate(total_stock=Sum('inventory__stock'))
         .order_by('-id')

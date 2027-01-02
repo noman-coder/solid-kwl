@@ -120,7 +120,7 @@ def _stock_rows(vendor, warehouse):
                  Inventory.objects.filter(product__vendor=vendor, warehouse=warehouse)
                  .values('product_id', 'stock')}
     rows = []
-    for p in Product.objects.filter(vendor=vendor).select_related('unit').order_by('name'):
+    for p in Product.objects.filter(vendor=vendor).exclude(serial_no__startswith='PARCHI-').select_related('unit').order_by('name'):
         qty = stock.get(p.id, 0) or 0
         rows.append({'product': p, 'stock': qty,
                      'low': p.approval_status == 'approved' and qty <= (p.low_stock_threshold or LOW_STOCK_DEFAULT)})
@@ -287,7 +287,7 @@ def _quick_update_save(request, profile, vendor, warehouse):
             ids.append(int(raw))
         except (TypeError, ValueError):
             continue
-    products = {p.id: p for p in Product.objects.filter(vendor=vendor, pk__in=ids)}
+    products = {p.id: p for p in Product.objects.filter(vendor=vendor, pk__in=ids).exclude(serial_no__startswith='PARCHI-')}
 
     changed, errors = 0, []
     for pid in ids:

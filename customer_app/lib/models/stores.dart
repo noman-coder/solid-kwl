@@ -231,6 +231,8 @@ class StoreDetailData {
   final int page;
   final int total;
   final bool hasMore;
+  /// Parchi order on ho to is store ka vendor id, warna null.
+  final int? parchiVendorId;
 
   const StoreDetailData({
     required this.store,
@@ -241,6 +243,7 @@ class StoreDetailData {
     required this.page,
     required this.total,
     required this.hasMore,
+    this.parchiVendorId,
   });
 
   factory StoreDetailData.fromJson(Map<String, dynamic> j) => StoreDetailData(
@@ -252,5 +255,6 @@ class StoreDetailData {
         page: toI(j['page'], 1),
         total: toI(j['total']),
         hasMore: toB(j['has_more']),
+        parchiVendorId: (j['parchi_vendor_id'] as num?)?.toInt(),
       );
 }

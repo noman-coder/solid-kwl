@@ -36,6 +36,7 @@ from .customer import views_customer_stores    # C5
 from .customer import views_customer_products  # C6
 from .customer import views_customer_cart      # C7
 from .customer import views_customer_checkout  # C8-A
+from .customer import views_parchi
 from .customer import views_customer_orders    # C9
 from .customer import views_customer_track     # C10
 from .customer import views_customer_favorites  # C12
@@ -1475,6 +1476,14 @@ urlpatterns += [
     path('api/admin/more/<str:section>/<int:pk>/<str:action>/', views_admin_more.more),
     path('api/system/delivery-pin/', views_delivery_pin.api_delivery_pin),
     path('api/admin/delivery-pin/', views_admin_push.delivery_pin_setting),
+    path('api/admin/parchi/', views_admin_push.parchi_setting),
+    path('api/customer/parchi/', views_parchi.customer_list),
+    path('api/customer/parchi/send/', views_parchi.customer_send),
+    path('api/customer/parchi/cancel/', views_parchi.customer_cancel),
+    path('api/customer/parchi/accept/', views_parchi.customer_accept),
+    path('api/vendor/parchi/', views_parchi.vendor_list),
+    path('api/vendor/parchi/<int:pk>/quote/', views_parchi.vendor_quote),
+    path('api/vendor/parchi/<int:pk>/reject/', views_parchi.vendor_reject),
     path('api/admin/riders/', views_admin_push.riders),
     path('api/admin/riders/<str:kind>/<int:pk>/<str:action>/', views_admin_push.riders),
     path('api/admin/approvals/', views_admin_push.approvals),
