@@ -90,6 +90,18 @@ def _drop_file(field_file):
         logger.warning("Could not remove file %s", getattr(field_file, 'name', ''), exc_info=True)
 
 
+# order notes ki woh lines jin mein customer ka naam / phone / address likha hota hai
+NOTE_ADDRESS_PREFIXES = ('Address:', 'Address (changed):', 'Address (badla gaya):')
+
+
+def scrub_order_notes(orders):
+    """Order ka record rehta hai, sirf address wali lines nikalti hain (.update: koi signal / push nahi)."""
+    for pk, notes in orders.filter(notes__contains='Address').values_list('pk', 'notes'):
+        kept = '\n'.join(line for line in notes.splitlines() if not line.startswith(NOTE_ADDRESS_PREFIXES))
+        if kept != notes:
+            SaleOrder.objects.filter(pk=pk).update(notes=kept)
+
+
 def _best_effort(label, fn):
     """Run an optional cleanup step inside its own savepoint so one failure never breaks the rest."""
     try:
@@ -165,6 +177,8 @@ def wipe_customer_account(user):
             from ..models import CustomerPushToken
             CustomerPushToken.objects.filter(customer=customer).delete()     # Customer row rehti hai: cascade nahi
 
+        # address hatana zaroori hai (privacy policy), is liye best-effort nahi
+        scrub_order_notes(SaleOrder.objects.filter(customer=customer))
         _best_effort("Customer push token cleanup", _push_tokens)
         _best_effort("OTP cleanup", _otps)
         _best_effort("OTP audit cleanup", _otp_audit)

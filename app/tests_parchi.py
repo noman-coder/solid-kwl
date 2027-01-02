@@ -145,3 +145,27 @@ class ParchiTests(TestCase):
         self.assertEqual(self.client.get(url).json()['parchi_vendor_id'], self.vp.vendor_id)
         parchi.set_enabled(False)
         self.assertIsNone(self.client.get(url).json()['parchi_vendor_id'])
+
+    def test_account_delete_scrubs_address_from_orders(self):
+        from app.customer.views_account_deletion import wipe_customer_account
+        order = SaleOrder.objects.create(
+            customer=self.customer, vendor=self.vp.vendor, warehouse=Warehouse.objects.first(), status='cancelled',
+            notes='APP ORDER\nPayment: cod\nAddress: Sara, 03003333333, Street 1\n'
+                  'Address (changed): Sara, 03003333333, Street 2\nAddress (badla gaya): Sara, x\nTime: 30')
+        other = SaleOrder.objects.create(
+            customer=Customer.objects.create(name='B'), warehouse=order.warehouse, notes='Address: B, 0300, Road')
+        wipe_customer_account(self.user)
+        order.refresh_from_db(), other.refresh_from_db()
+        self.assertEqual(order.notes, 'APP ORDER\nPayment: cod\nTime: 30')
+        self.assertIn('Road', other.notes)
+
+    def test_old_deleted_accounts_cleanup(self):
+        from importlib import import_module
+        from django.apps import apps
+        gone = Customer.objects.create(name='Deleted User')
+        wh = Warehouse.objects.first()
+        a = SaleOrder.objects.create(customer=gone, warehouse=wh, notes='X\nAddress: Old, 0300, Lane')
+        b = SaleOrder.objects.create(customer=self.customer, warehouse=wh, notes='Address: keep')
+        import_module('app.migrations.0075_scrub_deleted_addresses').scrub(apps, None)
+        a.refresh_from_db(), b.refresh_from_db()
+        self.assertEqual((a.notes, b.notes), ('X', 'Address: keep'))
